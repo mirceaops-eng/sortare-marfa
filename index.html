@@ -525,7 +525,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
         continue;
       }
       let pend = tr.pending.get(code);
-      if (!pend || now - pend.last > 600) pend = { hits: 0, last: now };
+      if (!pend || now - pend.last > 2500) pend = { hits: 0, last: now };
       pend.hits++;
       pend.last = now;
       tr.pending.set(code, pend);
@@ -1220,7 +1220,9 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     live.busy = true;
     try {
       const now = Date.now();
+      const t0 = performance.now();
       const fresh = Core.dedupeDetections(await detectFrame(v), state.index);
+      live.ms = Math.round(performance.now() - t0);
       // păstrăm puțin detecțiile ca să nu clipească
       fresh.forEach(d => { d.t = now; });
       const keep = live.dets.filter(o => now - o.t < 700 && !fresh.some(f => f.code === o.code));
@@ -1265,7 +1267,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
         ctx.strokeRect(b.x, b.y, b.w, b.h);
       }
     });
-    if (live.mode === 'list') { $('liveStatus').textContent = 'În cadru: ' + live.dets.length + ' coduri' + (live.detector ? '' : ' · citire software'); return; }
+    if (live.mode === 'list') { $('liveStatus').textContent = 'În cadru: ' + live.dets.length + ' coduri · ' + (live.ms ? live.ms + ' ms/cadru' : '') + (live.detector ? '' : ' · citire software'); return; }
     const ok = live.dets.filter(d => d.status === 'ok').length;
     const tg = live.dets.filter(d => d.item && d.item.articleKey === state.target).length;
     $('liveStatus').textContent = 'În cadru: ' + ok + ' cutii' + (state.target ? ', ' + tg + ' din modelul ales' : '') + (live.detector ? '' : ' · citire software');
@@ -1397,7 +1399,12 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       counts.set(c, (counts.get(c) || 0) + 1);
       if (!boxes.has(c)) boxes.set(c, d);
     });
-    const adds = Core.trackList(live.tr, counts, now);
+    const adds = Core.trackList(live.tr, counts, now, Math.max(1500, 3 * (live.ms || 0)));
+    // reîncercăm textul pentru rândurile încă incomplete, cât timp cutia e în cadru
+    boxes.forEach((d, code) => {
+      const row = state.list.find(r => r.code === code);
+      if (row && !row.inDoc && !row.reading && (!row.article || !row.size) && (row.tries || 0) < 6 && now - (row.lastTry || 0) > 800) queueOcr(row, video, d.box);
+    });
     if (!adds.length) return;
     adds.forEach(a => {
       const d = boxes.get(a.code);
@@ -1419,16 +1426,25 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   /* citire text pentru coduri care nu sunt în document */
   const ocrQueue = [];
   let ocrBusy = false;
+  // variante de decupaj în jurul codului: [lățime, înălțime, deplasare x] în multipli ai laturii codului
+  const OCR_CROPS = [[4.4, 2.6, 0], [6.5, 4, 0], [5, 3, -2], [5, 3, 2], [3, 2, 0], [8, 5, 0]];
   function queueOcr(row, video, box) {
     const W = video.videoWidth, H = video.videoHeight;
     const m = Math.max(box.w, box.h);
-    const x = Math.max(0, box.x + box.w / 2 - 2.2 * m), y = Math.max(0, box.y + box.h / 2 - 1.3 * m);
-    const w = Math.min(W - x, 4.4 * m), h = Math.min(H - y, 2.6 * m);
-    const k = Math.min(2.5, 1600 / Math.max(w, h));
+    const v = OCR_CROPS[(row.tries || 0) % OCR_CROPS.length];
+    row.tries = (row.tries || 0) + 1;
+    row.lastTry = Date.now();
+    const cxm = box.x + box.w / 2 + v[2] * m, cym = box.y + box.h / 2;
+    const x = Math.max(0, cxm - v[0] / 2 * m), y = Math.max(0, cym - v[1] / 2 * m);
+    const w = Math.min(W - x, v[0] * m), h = Math.min(H - y, v[1] * m);
+    if (w < 20 || h < 20) return;
+    // textul mic trebuie mărit: ținta ~2000 px pe latura lungă
+    const k = Math.min(4, 2000 / Math.max(w, h));
     const cv = document.createElement('canvas');
     cv.width = Math.round(w * k); cv.height = Math.round(h * k);
     const cx = cv.getContext('2d');
-    cx.filter = 'grayscale(1) contrast(1.4)';
+    cx.imageSmoothingQuality = 'high';
+    cx.filter = 'grayscale(1) contrast(1.5)';
     cx.drawImage(video, x, y, w, h, 0, 0, cv.width, cv.height);
     row.reading = true;
     ocrQueue.push({ row, cv });
@@ -1450,6 +1466,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
           const parsed = Core.parseLabelText(text);
           if (!row.article) row.article = art && state.index.byArticle.has(art) ? state.index.byArticle.get(art)[0].article : parsed.article;
           if (!row.size) row.size = parsed.size;
+          row.lastText = text.replace(/\s+/g, ' ').trim().slice(0, 200);
         } catch (e) {
           toast('Textul nu s-a citit: ' + e.message, 3000);
         }
@@ -1470,7 +1487,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       (out ? ' · <span style="color:var(--warn)">' + out + ' coduri nu sunt în document</span>' : '');
     $('listRows').innerHTML = rows.map(r =>
       '<div class="lrow' + (r.code === lastAdded ? ' new' : '') + (state.index && !r.inDoc ? ' out' : '') + '" data-code="' + esc(r.code) + '">' +
-      '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : 'Articol') + '" value="' + esc(r.article) + '">' +
+      '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : (!r.inDoc && (r.tries || 0) < 6 ? 'Articol (ține camera pe etichetă)' : 'Articol')) + '" value="' + esc(r.article) + '">' +
       '<input data-f="size" placeholder="Mărime" value="' + esc(r.size) + '"></div>' +
       '<div class="m">' + esc(r.code) + (r.name ? ' · ' + esc(r.name) : '') + (state.index && !r.inDoc ? ' · nu e în document' : '') + '</div></div>' +
       '<div class="qty"><button data-d="-1">−</button><span>' + r.qty + '</span><button data-d="1">+</button></div></div>'
