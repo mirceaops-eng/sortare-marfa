@@ -90,6 +90,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       <div class="table-wrap"><table id="preview"></table></div>
       <label class="check"><input id="hasHeader" type="checkbox"> Primul rând este titlu</label>
       <button id="mapOk" class="btn primary">Confirmă</button>
+      <div id="docConfirm" class="confirm hidden">
+        <p>Ai deja o sortare începută. Documentul nou șterge pozele și bifările de acum. Continui?</p>
+        <button id="docYes" class="btn danger">Da, document nou</button>
+        <button id="docNo" class="btn">Nu</button>
+      </div>
     </div>
     <div id="docSummary" class="summary hidden"></div>
     <div id="docError" class="error hidden"></div>
@@ -265,6 +270,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     const byCode = new Map();
     const byArticle = new Map();
     const items = [];
+    const conflicts = [];
     for (let r = map.headerRows || 0; r < rows.length; r++) {
       const row = rows[r] || [];
       const article = cellText(row[map.article]);
@@ -276,7 +282,16 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       if (!(qty >= 0)) qty = 1;
       const key = code || normalizeArticle(article) + '|' + size;
       const existing = byCode.get(key);
-      if (existing) { existing.qty += qty; continue; }
+      if (existing) {
+        if (existing.articleKey !== normalizeArticle(article)) {
+          let c = conflicts.find(x => x.code === key);
+          if (!c) conflicts.push(c = { code: key, articles: [existing.article] });
+          if (!c.articles.includes(article)) c.articles.push(article);
+          continue;
+        }
+        existing.qty += qty;
+        continue;
+      }
       const item = {
         article,
         articleKey: normalizeArticle(article),
@@ -295,7 +310,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       const k = ocrKey(key);
       byOcr.set(k, byOcr.has(k) && byOcr.get(k) !== key ? null : key);
     }
-    return { byCode, byArticle, byOcr, items };
+    return { byCode, byArticle, byOcr, items, conflicts };
   }
 
   function lookupCode(index, raw) {
@@ -354,6 +369,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return out;
   }
 
+  // nu se pot lua mai multe cutii dintr-o mărime decât scrie în document
+  function canTake(found, item) {
+    return (found.get(item.code) || 0) < item.qty;
+  }
+
   function boxGap(a, b) {
     const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
     const dy = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
@@ -378,7 +398,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return out.map(({ key, ...rest }) => rest);
   }
 
-  return { invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
+  return { canTake, invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
 });
 </script>
 <script>/* Interfața aplicației. Depinde de Core (core.js), XLSX (SheetJS), ZXingWASM, Tesseract (încărcat la cerere). */
@@ -543,6 +563,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     $('preview').innerHTML = html;
     $('hasHeader').checked = g.headerRows === 1;
     $('mapBox').classList.remove('hidden');
+    $('docConfirm').classList.add('hidden');
     $('docSummary').classList.add('hidden');
   }
 
@@ -555,8 +576,25 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       return;
     }
     $('docError').classList.add('hidden');
+    if (state.index && (state.found.size || state.photos.length)) {
+      pendingMap = map;
+      $('docConfirm').classList.remove('hidden');
+      return;
+    }
     applyDocument(pendingRows, map, false);
     saveState();
+  });
+  let pendingMap = null;
+  $('docYes').addEventListener('click', () => {
+    $('docConfirm').classList.add('hidden');
+    applyDocument(pendingRows, pendingMap, false);
+    saveState();
+  });
+  $('docNo').addEventListener('click', () => {
+    $('docConfirm').classList.add('hidden');
+    $('mapBox').classList.add('hidden');
+    if (state.index) $('docSummary').classList.remove('hidden');
+    toast('Am păstrat documentul de acum');
   });
 
   function applyDocument(rows, map, restored) {
@@ -582,6 +620,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     if (bad.length) {
       $('docSummary').innerHTML += '<div class="error">⚠ ' + bad.length + ' coduri de bare par trunchiate (ex. ' + esc(bad[0].code) +
         '). Probabil fișierul a fost salvat cu codurile ca 8.05E+12. Salvează din Excel cu coloana Barcode formatată ca Text și încarcă din nou.</div>';
+    }
+    const dup = state.index.conflicts;
+    if (dup.length) {
+      $('docSummary').innerHTML += '<div class="error">⚠ ' + dup.length + ' coduri de bare apar la articole diferite (ex. ' + esc(dup[0].code) + ': ' +
+        dup[0].articles.map(esc).join(', ') + '). Cutiile cu aceste coduri sunt puse la primul articol. Verifică documentul cu furnizorul.</div>';
     }
     $('docSummary').classList.remove('hidden');
     $('docBadge').textContent = state.index.byArticle.size + ' articole';
@@ -782,6 +825,8 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     if (n > 0) state.found.set(d.item.code, n); else state.found.delete(d.item.code);
   }
 
+  let pendingTake = null;
+
   // cutiile modelului ales au prioritate, apoi cele cunoscute, apoi codurile necunoscute
   function tapRank(d) {
     if ((d.item && d.item.articleKey === state.target) || (d.status === 'text' && d.articleKey === state.target)) return 0;
@@ -800,7 +845,23 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     if (hit.status === 'unknown') { toast('Cod ' + hit.code + ' — nu este în document'); return; }
     if (key !== state.target) { setTarget(key); toast('Model ales: ' + state.index.byArticle.get(key)[0].article); return; }
     if (hit.status === 'text') { toast('Mărime necunoscută — scanează codul cutiei'); return; }
-    if (hit.taken) untake(hit); else take(hit);
+    if (hit.taken) untake(hit);
+    else {
+      const it = hit.item;
+      if (!Core.canTake(state.found, it)) {
+        toast('Toate cutiile mărimii ' + (it.size || '?') + ' sunt deja bifate (' + it.qty + ' din ' + it.qty + ')');
+        return;
+      }
+      // aceeași cutie poate apărea în două poze: cerem o a doua atingere
+      const elsewhere = state.photos.some(o => o !== p && (o.dets || []).some(x => x.taken && x.item && x.item.code === it.code));
+      if (elsewhere && !(pendingTake && pendingTake.d === hit && Date.now() - pendingTake.t < 5000)) {
+        pendingTake = { d: hit, t: Date.now() };
+        toast('Mărimea ' + (it.size || '?') + ' e deja bifată pe altă poză. Dacă e altă cutie, atinge din nou.', 4000);
+        return;
+      }
+      pendingTake = null;
+      take(hit);
+    }
     renderTargetInfo();
     refreshAll();
     saveState();
@@ -1041,13 +1102,14 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       const isT = d.item && d.item.articleKey === state.target;
       ctx.setLineDash(d.status === 'unknown' ? [lw * 3, lw * 2] : []);
       if (isT) {
-        const taken = live.recent.has(d.item.code);
+        const got = state.found.get(d.item.code) || 0;
+        const taken = live.recent.has(d.item.code) || got >= d.item.qty;
         ctx.fillStyle = taken ? 'rgba(20,164,77,0.6)' : 'rgba(20,164,77,0.3)';
         ctx.fillRect(b.x, b.y, b.w, b.h);
         ctx.strokeStyle = '#14a44d'; ctx.lineWidth = lw * 2;
         ctx.strokeRect(b.x, b.y, b.w, b.h);
         const fs = Math.max(18, cv.width / 18);
-        const label = (d.item.size || '?') + (taken ? ' ✓' : '');
+        const label = (d.item.size || '?') + (d.item.qty > 1 ? ' ' + got + '/' + d.item.qty : '') + (got >= d.item.qty ? ' ✓' : '');
         ctx.font = 'bold ' + fs + 'px sans-serif';
         const tw = ctx.measureText(label).width + fs * 0.6;
         const ly = Math.max(0, b.y - fs * 1.3);
@@ -1119,6 +1181,9 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       const n = (state.found.get(code) || 0) - 1;
       if (n > 0) state.found.set(code, n); else state.found.delete(code);
       toast('Anulat: mărimea ' + hit.item.size);
+    } else if (!Core.canTake(state.found, hit.item)) {
+      toast('Toate cutiile mărimii ' + hit.item.size + ' sunt deja luate (' + hit.item.qty + ' din ' + hit.item.qty + ')');
+      return;
     } else {
       state.found.set(code, (state.found.get(code) || 0) + 1);
       live.recent.set(code, setTimeout(() => live.recent.delete(code), 4000));
@@ -1205,7 +1270,14 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   $('resetNo').addEventListener('click', () => $('resetConfirm').classList.add('hidden'));
   $('resetYes').addEventListener('click', clearAll);
 
-  window.addEventListener('load', () => { renderTargetInfo(); loadState(); });
+  window.addEventListener('load', () => {
+    renderTargetInfo();
+    loadState();
+    // mod offline: aplicația și bibliotecile rămân în telefon după prima deschidere
+    if ('serviceWorker' in navigator && window.isSecureContext && window.top === window) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  });
 })();
 </script>
 </body>
