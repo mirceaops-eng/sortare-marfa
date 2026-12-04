@@ -93,7 +93,44 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       <label class="check">Mărimile din document:
         <select id="sizeScheme">
           <option value="eu">EU (rămân cum sunt)</option>
-          <option value="ea7-us">US EA7 → transformă în EU</option>
+          <optgroup label="EA7 → EU">
+            <option value="ea7-us">EA7 US (unisex)</option>
+          </optgroup>
+          <optgroup label="Nike → EU">
+            <option value="nike-m">Nike US bărbați + copii (C, Y)</option>
+            <option value="nike-w">Nike US femei + copii (C, Y)</option>
+          </optgroup>
+          <optgroup label="adidas → EU">
+            <option value="adidas">adidas UK + copii (K)</option>
+          </optgroup>
+          <optgroup label="Puma → EU">
+            <option value="puma-m">Puma UK bărbați</option>
+            <option value="puma-w">Puma UK femei</option>
+          </optgroup>
+          <optgroup label="Vans → EU">
+            <option value="vans-m">Vans US bărbați</option>
+            <option value="vans-w">Vans US femei</option>
+          </optgroup>
+          <optgroup label="The North Face → EU">
+            <option value="tnf-m">TNF US bărbați + copii (Y)</option>
+            <option value="tnf-w">TNF US femei + copii (Y)</option>
+          </optgroup>
+          <optgroup label="On Running → EU">
+            <option value="on-m">On US bărbați</option>
+            <option value="on-w">On US femei</option>
+          </optgroup>
+          <optgroup label="Mizuno → EU">
+            <option value="mizuno-m">Mizuno US bărbați/unisex + copii</option>
+            <option value="mizuno-w">Mizuno US femei + copii</option>
+          </optgroup>
+          <optgroup label="Asics → EU">
+            <option value="asics-m">Asics US bărbați + copii (K)</option>
+            <option value="asics-w">Asics US femei + copii (K)</option>
+          </optgroup>
+          <optgroup label="New Balance → EU">
+            <option value="nb-m">NB US bărbați</option>
+            <option value="nb-w">NB US femei</option>
+          </optgroup>
         </select>
       </label>
       <button id="mapOk" class="btn primary">Confirmă</button>
@@ -185,16 +222,38 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return normalizeArticle(s).replace(/[OQDILZSBG]/g, c => OCR_MAP[c]);
   }
 
-  // tabelul ProSport EA7 încălțăminte, US -> EU (1/3 fără zecimală, 2/3 = .5)
-  const EA7_US_EU = { '2': '33', '2.5': '34', '3': '34.5', '3.5': '35', '4': '36', '4.5': '36.5', '5': '37', '5.5': '38', '6': '38.5',
-    '6.5': '39', '7': '40', '7.5': '40.5', '8': '41', '8.5': '42', '9': '42.5', '9.5': '43', '10': '44', '10.5': '44.5', '11': '45',
-    '11.5': '46', '12': '46.5', '12.5': '47', '13': '48', '13.5': '48.5', '14': '49' };
+  // tabelele ProSport de mărimi (Tabel_Marimi.xlsx), din US/UK -> EU. 1/3 fără zecimală, 1/2 și 2/3 = .5
+  // copii: C/Y (Nike, TNF), K (adidas, Asics), C10.. (Mizuno)
+  const SIZE_TABLES = {
+    'nike-m': {'2.5':'34.5','3':'35','3.5':'35.5','4':'36','4.5':'36.5','5':'37.5','5.5':'38','6':'38.5','6.5':'39','7':'40','7.5':'40.5','8':'41','8.5':'42','9':'42.5','9.5':'43','10':'44','10.5':'44.5','11':'45','11.5':'45.5','12':'46','12.5':'47','13':'47.5','14':'48.5','15':'49.5','2C':'17','3C':'18.5','4C':'19.5','5C':'21','6C':'22','7C':'23.5','8C':'25','9C':'26','10C':'27','10.5C':'27.5','11C':'28','11.5C':'28.5','12C':'29.5','12.5C':'30','13C':'31','13.5C':'31.5','1Y':'32','1.5Y':'33','2Y':'33.5','2.5Y':'34','3Y':'35','3.5Y':'35.5','4Y':'36','4.5Y':'36.5','5Y':'37.5','5.5Y':'38','6Y':'38.5','6.5Y':'39','7Y':'40'},
+    'nike-w': {'4':'34.5','4.5':'35','5':'35.5','5.5':'36','6':'36.5','6.5':'37.5','7':'38','7.5':'38.5','8':'39','8.5':'40','9':'40.5','9.5':'41','10':'42','10.5':'42.5','11':'43','11.5':'44','12':'44.5','12.5':'45','13':'45.5','13.5':'46','14':'47','14.5':'47.5','15.5':'48.5','16.5':'49.5','2C':'17','3C':'18.5','4C':'19.5','5C':'21','6C':'22','7C':'23.5','8C':'25','9C':'26','10C':'27','10.5C':'27.5','11C':'28','11.5C':'28.5','12C':'29.5','12.5C':'30','13C':'31','13.5C':'31.5','1Y':'32','1.5Y':'33','2Y':'33.5','2.5Y':'34','3Y':'35','3.5Y':'35.5','4Y':'36','4.5Y':'36.5','5Y':'37.5','5.5Y':'38','6Y':'38.5','6.5Y':'39','7Y':'40'},
+    'adidas': {'3.5':'36','4':'36.5','4.5':'37','5':'38','5.5':'38.5','6':'39','6.5':'40','7':'40.5','7.5':'41','8':'42','8.5':'42.5','9':'43','9.5':'44','10':'44.5','10.5':'45','11':'46','11.5':'46.5','12':'47','12.5':'48','13':'48.5','13.5':'49','14':'50','0K':'16','1K':'17','2K':'18','3K':'19','4K':'20','5K':'21','6K':'23','7K':'24','8K':'25.5','9K':'26.5','10K':'28','11K':'30','12K':'31','13K':'32','1':'33','2':'34','3':'35.5'},
+    'puma-m': {'5':'38','5.5':'38.5','6':'39','6.5':'40','7':'40.5','7.5':'41','8':'42','8.5':'42.5','9':'43','9.5':'44','10':'44.5','10.5':'45','11':'46','11.5':'46.5','12':'47','13':'48.5','14':'49.5','15':'51'},
+    'puma-w': {'2.5':'35','3':'35.5','3.5':'36','4':'37','4.5':'37.5','5':'38','5.5':'38.5','6':'39','6.5':'40','7':'40.5','7.5':'41','8':'42','8.5':'42.5'},
+    'vans-m': {'3.5':'34.5','4':'35','4.5':'36','5':'36.5','5.5':'37','6':'38','6.5':'38.5','7':'39','7.5':'40','8':'40.5','8.5':'41','9':'42','9.5':'42.5','10':'43','10.5':'44','11':'44.5','11.5':'45','12':'46','13':'47','14':'48'},
+    'vans-w': {'5':'34.5','5.5':'35','6':'36','6.5':'36.5','7':'37','7.5':'38','8':'38.5','8.5':'39','9':'40','9.5':'40.5','10':'41','10.5':'42','11':'42.5','11.5':'43','12':'44','12.5':'44.5','13':'45','13.5':'46'},
+    'tnf-m': {'7':'39','7.5':'40','8':'40.5','8.5':'41','9':'42','9.5':'42.5','10':'43','10.5':'44.5','11':'45','11.5':'45.5','12':'46','12.5':'47','13':'47.5','14':'48.5','1Y':'32','2Y':'33.5','3Y':'35','4Y':'36','5Y':'37.5','6Y':'39'},
+    'tnf-w': {'5':'36','5.5':'36.5','6':'37','6.5':'37.5','7':'38','7.5':'38.5','8':'39','8.5':'39.5','9':'40','9.5':'40.5','10':'41','11':'42','1Y':'32','2Y':'33.5','3Y':'35','4Y':'36','5Y':'37.5','6Y':'39'},
+    'on-m': {'7':'40','7.5':'40.5','8':'41','8.5':'42','9':'42.5','9.5':'43','10':'44','10.5':'44.5','11':'45','11.5':'46','12':'47','12.5':'47.5','13':'48','14':'49'},
+    'on-w': {'5':'36','5.5':'36.5','6':'37','6.5':'37.5','7':'38','7.5':'38.5','8':'39','8.5':'40','9':'40.5','9.5':'41','10':'42','10.5':'42.5','11':'43'},
+    'mizuno-m': {'4.5':'36','5':'36.5','5.5':'37','6':'38','6.5':'38.5','7':'39','7.5':'40','8':'40.5','8.5':'41','9':'42','9.5':'42.5','10':'43','10.5':'44','11':'44.5','11.5':'45','12':'46','12.5':'46.5','13':'47','14':'48.5','C10':'27','C10.5':'28','C11':'28.5','C11.5':'29','C12':'30','C12.5':'30.5','C13':'31','C13.5':'32','1':'32.5','1.5':'33','2':'34','2.5':'34.5','3':'35','3.5':'36'},
+    'mizuno-w': {'6':'36','6.5':'36.5','7':'37','7.5':'38','8':'38.5','8.5':'39','9':'40','9.5':'40.5','10':'41','10.5':'42','11':'42.5','11.5':'43','12':'44','12.5':'44.5','13':'45','13.5':'46','14':'46.5','14.5':'47','15.5':'48.5','C10':'27','C10.5':'28','C11':'28.5','C11.5':'29','C12':'30','C12.5':'30.5','C13':'31','C13.5':'32','1':'32.5','1.5':'33','2':'34','2.5':'34.5','3':'35','3.5':'36'},
+    'asics-m': {'4':'36','4.5':'37','5':'37.5','5.5':'38','6':'39','6.5':'39.5','7':'40','7.5':'40.5','8':'41.5','8.5':'42','9':'42.5','9.5':'43.5','10':'44','10.5':'44.5','11':'45','11.5':'46','12':'46.5','12.5':'47','13':'48','13.5':'48.5','14':'49','14.5':'49.5','15':'50.5','K4':'19.5','K4.5':'20.5','K5':'21','K5.5':'21.5','K6':'22.5','K6.5':'23','K7':'23.5','K7.5':'24','K8':'25','K8.5':'25.5','K9':'26','K9.5':'26.5','K10':'27','K11':'28.5','K12':'30','K13':'31.5','1':'32.5','1.5':'33','2':'33.5','2.5':'34.5','3':'35','3.5':'35.5'},
+    'asics-w': {'4':'34.5','4.5':'35','5':'35.5','5.5':'36','6':'37','6.5':'37.5','7':'38','7.5':'39','8':'39.5','8.5':'40','9':'40.5','9.5':'41.5','10':'42','10.5':'42.5','11':'43.5','11.5':'44','12':'44.5','12.5':'45','13':'46','K4':'19.5','K4.5':'20.5','K5':'21','K5.5':'21.5','K6':'22.5','K6.5':'23','K7':'23.5','K7.5':'24','K8':'25','K8.5':'25.5','K9':'26','K9.5':'26.5','K10':'27','K11':'28.5','K12':'30','K13':'31.5','1':'32.5','1.5':'33','2':'33.5','2.5':'34.5','3':'35','3.5':'35.5'},
+    'nb-m': {'3':'35','3.5':'35.5','4':'36','4.5':'37','5':'37.5','5.5':'38','6':'38.5','6.5':'39.5','7':'40','7.5':'40.5','8':'41.5','8.5':'42','9':'42.5','9.5':'43','10':'44','10.5':'44.5','11':'45','11.5':'45.5','12':'46.5','12.5':'47','13':'47.5','14':'49','15':'50','1':'32.5','1.5':'33','2':'33.5','2.5':'34.5'},
+    'nb-w': {'3':'33','3.5':'33.5','4':'34','4.5':'34.5','5':'35','5.5':'36','6':'36.5','6.5':'37','7':'37.5','7.5':'38','8':'39','8.5':'40','9':'40.5','9.5':'41','10':'41.5','10.5':'42.5','11':'43','11.5':'43.5','12':'44','1':'32.5','1.5':'33','2':'33.5','2.5':'34.5'},
+    'ea7-us': {'2':'33','2.5':'34','3':'34.5','3.5':'35','4':'36','4.5':'36.5','5':'37','5.5':'38','6':'38.5','6.5':'39','7':'40','7.5':'40.5','8':'41','8.5':'42','9':'42.5','9.5':'43','10':'44','10.5':'44.5','11':'45','11.5':'46','12':'46.5','12.5':'47','13':'48','13.5':'48.5','14':'49'},
+  };
 
   function convertSize(v, scheme) {
     let t = cellText(v).replace(',', '.').replace(/\s+/g, ' ').trim();
-    if (scheme === 'ea7-us') {
-      const k = String(parseFloat(t));
-      return /^\d+(\.5)?$/.test(t) && EA7_US_EU[k] ? EA7_US_EU[k] : t;
+    const table = SIZE_TABLES[scheme];
+    if (table) {
+      let k = t.toUpperCase().replace(/^(US|UK)\s*/, '').replace(/\s+/g, '');
+      k = k.replace(/^(\d+)1\/2/, '$1.5');
+      const m = k.match(/^([CK]?)(\d+(?:\.\d+)?)([CYK]?)$/);
+      if (m) k = m[1] + String(parseFloat(m[2])) + m[3];
+      return table[k] || t;
     }
     const m = t.match(/^(\d+) ?(1\/2|2\/3|1\/3)$/);
     if (m) return m[2] === '1/3' ? m[1] : m[1] + '.5';
@@ -202,7 +261,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return t;
   }
 
-  const SIZE_RE = /^(\d{1,2}([.,]5)?( ?\d\/\d)?|\d{0,1}X{0,4}[SL]|M|XXS|XXL|XXXL|ONE ?SIZE|OS|UNI|TU)$/i;
+  const SIZE_RE = /^([CK]?\d{1,2}([.,]5)?[CYK]?|\d{1,2}([.,]5)?( ?\d\/\d)?|\d{0,1}X{0,4}[SL]|M|XXS|XXL|XXXL|ONE ?SIZE|OS|UNI|TU)$/i;
   const HEAD = {
     article: /artic|артик|article|sku|model/i,
     name: /denum|наимен|назван|name|descr/i,
@@ -435,7 +494,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return out.map(({ key, ...rest }) => rest);
   }
 
-  return { canTake, convertSize, invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
+  return { canTake, SIZE_TABLES, convertSize, invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
 });
 </script>
 <script>/* Interfața aplicației. Depinde de Core (core.js), XLSX (SheetJS), ZXingWASM, Tesseract (încărcat la cerere). */
@@ -643,6 +702,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     toast('Am păstrat documentul de acum');
   });
 
+  function schemeLabel(v) {
+    const o = $('sizeScheme').querySelector('option[value="' + v + '"]');
+    return o ? o.textContent : v;
+  }
+
   function applyDocument(rows, map, restored) {
     if (!restored) {
       // document nou = sortare nouă: progresul vechi nu se amestecă
@@ -661,7 +725,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     const pairs = items.reduce((s, i) => s + i.qty, 0);
     $('mapBox').classList.add('hidden');
     $('docSummary').innerHTML = '<b>' + state.index.byArticle.size + ' articole</b>, ' + items.length + ' mărimi, ' + pairs + ' bucăți în total.' +
-      '<br>Mărimi afișate în <b>EU</b>' + (map.sizeScheme === 'ea7-us' ? ' (transformate din US EA7)' : '') + '.' +
+      '<br>Mărimi afișate în <b>EU</b>' + (map.sizeScheme && map.sizeScheme !== 'eu' ? ' (transformate din ' + esc(schemeLabel(map.sizeScheme)) + ')' : '') + '.' +
       '<br><span class="hint">Mergi la „Poze" sau „Live" și caută un articol.</span>';
     const bad = Core.invalidCodes(state.index);
     if (bad.length) {
