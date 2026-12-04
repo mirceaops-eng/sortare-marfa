@@ -167,6 +167,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       <button id="modeFind" class="active">🔍 Caută model</button>
       <button id="modeList">📝 Listă</button>
     </div>
+    <label id="listOcrBox" class="check hidden"><input id="listOcr" type="checkbox"> Citește și articolul/mărimea din textul etichetei (mai lent; cu document nu e nevoie)</label>
     <p id="listHint" class="hint hidden">Ține camera la 30–50 cm de etichetă. Fiecare cutie nouă se adaugă cu un bip. Aceeași cutie se numără din nou doar după ce a ieșit din cadru, așa că mergi într-o singură direcție. Corectezi cu − / +.</p>
     <div class="live-wrap">
       <video id="video" playsinline muted></video>
@@ -1247,6 +1248,16 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return res.filter(r => r.isValid !== false && r.text).map(r => ({ code: r.text, box: toBox(r.position, 1, 1, 0, 0) }));
   }
 
+  // citim cadru după cadru, imediat ce cel anterior e gata (fără pauză fixă)
+  async function liveLoop() {
+    if (!live.stream) return;
+    await liveTick();
+    const v = $('video');
+    if (!live.stream) return;
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => liveLoop());
+    else setTimeout(liveLoop, 16);
+  }
+
   async function liveTick() {
     const v = $('video');
     if (!live.stream || live.busy || !v.videoWidth) return;
@@ -1311,7 +1322,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     initBeep();
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('fără acces la cameră'), { name: 'NotAllowedError' });
-      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false });
     } catch (e) {
       live.stream = null;
       const framed = window.top !== window;
@@ -1328,11 +1339,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     $('liveStart').classList.add('hidden');
     $('liveStop').classList.remove('hidden');
     setupZoom();
-    live.timer = setInterval(liveTick, 125);
+    live.timer = true;
+    liveLoop();
   }
 
   function liveStop() {
-    clearInterval(live.timer);
     live.timer = null;
     if (live.stream) live.stream.getTracks().forEach(t => t.stop());
     live.stream = null;
@@ -1422,6 +1433,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     $('modeFind').classList.toggle('active', m === 'find');
     $('modeList').classList.toggle('active', m === 'list');
     $('listHint').classList.toggle('hidden', m !== 'list');
+    $('listOcrBox').classList.toggle('hidden', m !== 'list');
     $('listBox').classList.toggle('hidden', m !== 'list');
     live.tr = { present: new Map(), pending: new Map() };
     renderList();
@@ -1489,7 +1501,10 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   let ocrBusy = false;
   // variante de decupaj în jurul codului: [lățime, înălțime, deplasare x] în multipli ai laturii codului
   const OCR_CROPS = [[6.5, 3, -2], [4.4, 2.6, 0], [8, 4, -3], [5, 3, 2], [8, 5, 0], [3, 2, 0]];
+  try { $('listOcr').checked = localStorage.getItem('listOcr') === '1'; } catch (e) { /* ignorat */ }
+  $('listOcr').addEventListener('change', () => { try { localStorage.setItem('listOcr', $('listOcr').checked ? '1' : '0'); } catch (e) { /* ignorat */ } renderList(); });
   function queueOcr(row, video, box) {
+    if (!$('listOcr').checked) return;
     const W = video.videoWidth, H = video.videoHeight;
     const m = Math.max(box.w, box.h);
     const v = OCR_CROPS[(row.tries || 0) % OCR_CROPS.length];
@@ -1548,7 +1563,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       (out ? ' · <span style="color:var(--warn)">' + out + ' coduri nu sunt în document</span>' : '');
     $('listRows').innerHTML = rows.map(r =>
       '<div class="lrow' + (r.code === lastAdded ? ' new' : '') + (state.index && !r.inDoc ? ' out' : '') + '" data-code="' + esc(r.code) + '">' +
-      '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : (!r.inDoc && (r.tries || 0) < 6 ? 'Articol (ține camera pe etichetă)' : 'Articol')) + '" value="' + esc(r.article) + '">' +
+      '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : (!r.inDoc && $('listOcr').checked && (r.tries || 0) < 8 ? 'Articol (ține camera pe etichetă)' : 'Articol')) + '" value="' + esc(r.article) + '">' +
       '<input data-f="size" placeholder="Mărime" value="' + esc(r.size) + '"></div>' +
       '<div class="m">' + esc(r.code) + (r.name ? ' · ' + esc(r.name) : '') + (state.index && !r.inDoc ? ' · nu e în document' : '') + '</div></div>' +
       '<div class="qty"><button data-d="-1">−</button><span>' + r.qty + '</span><button data-d="1">+</button></div></div>'
