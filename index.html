@@ -63,6 +63,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 .tabs button{border:0;background:none;padding:8px 0 7px;font-size:18px;color:var(--g);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tabs button span{font-size:11px}
 .tabs button.active{color:var(--blue)}
+.live-wrap.flash{outline:6px solid var(--ok);outline-offset:-6px}
+.lrow .find{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:#eef2ff;font-size:16px}
+.code-hit{color:var(--ok);font-weight:800}
+.zoom{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:13px;color:var(--g)}
+.zoom input{flex:1}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
 .seg button{border:0;background:none;padding:10px;font-size:14px;font-weight:600;color:var(--g)}
 .seg button.active{background:var(--ink);color:#fff}
@@ -80,12 +85,12 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo">PRO SPORT</span> <span class="sub">Sortare marfă</span></div>
+  <div class="brand"><span class="logo">PRO SPORT</span> <span class="sub">Sortare marfă</span> <span id="appVer" class="sub" style="opacity:.6;font-size:11px"></span></div>
   <div id="docBadge" class="badge">Fără document</div>
 </header>
 
 <div id="searchBar" class="search hidden">
-  <input id="q" list="articles" placeholder="Scrie articolul (ex. 7X000345 AF11988)" autocomplete="off">
+  <input id="q" list="articles" placeholder="Articol sau barcode (ex. IF1960 sau 4067888…)" inputmode="text" autocomplete="off">
   <datalist id="articles"></datalist>
   <button id="qClear" class="ghost" aria-label="Șterge">✕</button>
   <div id="targetInfo" class="target-info"></div>
@@ -170,6 +175,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       <button id="modeFind" class="active">🔍 Caută model</button>
       <button id="modeList">📝 Listă</button>
     </div>
+    <label id="listOcrBox" class="check hidden"><input id="listOcr" type="checkbox"> Citește și articolul/mărimea din textul etichetei (mai lent; cu document nu e nevoie)</label>
     <p id="listHint" class="hint hidden">Ține camera la 30–50 cm de etichetă. Fiecare cutie nouă se adaugă cu un bip. Aceeași cutie se numără din nou doar după ce a ieșit din cadru, așa că mergi într-o singură direcție. Corectezi cu − / +.</p>
     <div class="live-wrap">
       <video id="video" playsinline muted></video>
@@ -178,6 +184,14 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     <div class="row">
       <button id="liveStart" class="btn primary">▶ Pornește camera</button>
       <button id="liveStop" class="btn hidden">■ Oprește</button>
+    </div>
+    <div id="zoomBox" class="zoom hidden">
+      <span>Zoom</span>
+      <button class="btn small" data-z="1">1×</button>
+      <button class="btn small" data-z="2">2×</button>
+      <button class="btn small" data-z="3">3×</button>
+      <input id="zoom" type="range" step="0.1">
+      <b id="zoomVal"></b>
     </div>
     <div id="liveStatus" class="status"></div>
     <div id="listBox" class="hidden">
@@ -534,7 +548,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 
   // listă cutie cu cutie: un cod se adaugă după 2 cadre la rând; se numără din nou doar după ce a lipsit din cadru > gap ms.
   // counts: Map cod -> câte cutii cu acel cod sunt în cadru acum
-  function trackList(tr, counts, now, gap) {
+  function trackList(tr, counts, now, gap, trusted) {
     gap = gap || 1500;
     const adds = [];
     for (const [code, c] of counts) {
@@ -545,8 +559,8 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
         continue;
       }
       let pend = tr.pending.get(code);
-      if (!pend || now - pend.last > 600) pend = { hits: 0, last: now };
-      pend.hits++;
+      if (!pend || now - pend.last > 2500) pend = { hits: 0, last: now };
+      pend.hits += trusted && trusted.has(code) ? 2 : 1; // cod din document: nu poate fi citire greșită
       pend.last = now;
       tr.pending.set(code, pend);
       if (pend.hits >= 2) {
@@ -559,25 +573,48 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   }
 
   // textul de pe etichetă -> articol și mărime (fără document)
+  const FRAC = { '½': '.5', '⅔': '.5', '%': '.5', '⅓': '', '1/2': '.5', '2/3': '.5', '1/3': '' };
+  const DIGIT_AS_LETTER = { '1': 'I', '0': 'O', '5': 'S', '8': 'B', '2': 'Z', '6': 'G', '4': 'A', '7': 'T' };
+  function euNum(n, f) {
+    const fr = f ? FRAC[f.replace(/\s+/g, '')] : '';
+    n = n.replace(',', '.');
+    return /\.5$/.test(n) ? n : n + (fr === undefined ? '' : fr);
+  }
   function parseLabelText(text) {
     const t = String(text || '').toUpperCase().replace(/[|]/g, ' ');
+    const F = '(½|⅔|⅓|%|\\s?[12]\\/3|\\s?1\\/2)?';
     let size = '';
-    const eu = t.match(/\b(?:EUR?|FR|EU\/FR|F)\s*[:.]?\s*(\d{2}(?:[.,]5)?(?:\s?[12]\/3|\s?1\/2)?)(?!\d)/);
-    const uk = t.match(/\bUK\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
-    const us = t.match(/\bUS\s*M?\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
-    if (eu) size = convertSize(eu[1].replace(/\s+/g, ' '), 'eu');
-    else if (uk) size = 'UK ' + uk[1].replace(',', '.');
-    else if (us) size = 'US ' + us[1].replace(',', '.');
+    // 1) marcaj explicit EU/EUR/F/FR
+    const eu = t.match(new RegExp('(?:^|[^A-Z])(?:EUR?|FR|EU\\/FR|F)\\s*[:.]?\\s*(\\d{2}(?:[.,]5)?)' + F + '(?![\\d/])'));
+    if (eu && parseFloat(eu[1]) >= 16 && parseFloat(eu[1]) <= 52) size = euNum(eu[1], eu[2]);
+    // 2) un număr de 2 cifre între 16 și 52 e mărime EU (US/UK la adulți sunt sub 16; J/CHN în mm au 3 cifre)
+    if (!size) {
+      const re = new RegExp('(?:^|[\\s(])(\\d{2}(?:[.,]5)?)' + F + '(?=$|[\\s)])', 'g');
+      let m;
+      while ((m = re.exec(t))) {
+        const before = t.slice(Math.max(0, m.index - 5), m.index + 1);
+        if (parseFloat(m[1]) >= 16 && parseFloat(m[1]) <= 52 && !/(CM|MM|J|CHN|PO#?)\s*[:.]?\s*$/.test(before)) { size = euNum(m[1], m[2]); break; }
+      }
+    }
+    if (!size) {
+      const uk = t.match(/\bUK\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
+      const us = t.match(/\bUS\s*M?\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
+      if (uk) size = 'UK ' + uk[1].replace(',', '.');
+      else if (us) size = 'US ' + us[1].replace(',', '.');
+    }
     const toks = t.split(/[\s,;:]+/).map(x => x.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '')).filter(Boolean);
     const isArt = x => x.length >= 5 && x.length <= 24 && /[A-Z]/.test(x) && /\d/.test(x) && /^[A-Z0-9-]+$/.test(x) &&
-      !/^(EUR?|UK|US|FR|CM|JP|CHN|MADE)/.test(x);
+      !/^(EUR?|UK|US|FR|CM|JP|CHN|MADE|PO)/.test(x);
+    // adidas/Nike: 2 litere + 4 cifre; OCR confundă I cu 1, O cu 0 etc. în primele 2 poziții
+    const fix = x => (/^[A-Z0-9]{2}\d{4}(-\d{3})?$/.test(x) && /\d/.test(x.slice(0, 2)) && /[A-Z]/.test(x.slice(0, 2)))
+      ? x.slice(0, 2).replace(/\d/g, d => DIGIT_AS_LETTER[d] || d) + x.slice(2) : x;
     let article = '';
     for (let i = 0; i < toks.length; i++) {
       if (!isArt(toks[i])) continue;
-      const parts = [toks[i]];
+      const parts = [fix(toks[i])];
       // EA7: 7X000345 AF11988 MZ069 ; Nike: IO9803 200
       for (let j = i + 1; j < toks.length && parts.length < 3 && isArt(toks[j]); j++) parts.push(toks[j]);
-      if (parts.length === 1 && /^[A-Z]{2}\d{4}$/.test(toks[i]) && /^\d{3}$/.test(toks[i + 1] || '')) parts.push(toks[i + 1]);
+      if (parts.length === 1 && /^[A-Z]{2}\d{4}$/.test(parts[0]) && /^\d{3}$/.test(toks[i + 1] || '')) parts.push(toks[i + 1]);
       article = parts.join('-');
       break;
     }
@@ -591,7 +628,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  const state = { rows: null, map: null, index: null, photos: [], found: new Map(), target: null, list: [] };
+  const state = { rows: null, map: null, index: null, photos: [], found: new Map(), target: null, list: [], targetCode: null, codeSeenAt: 0 };
   window.__state = state;
 
   /* ---------- utilitare ---------- */
@@ -705,7 +742,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   function showTab(name) {
     document.querySelectorAll('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-    $('searchBar').classList.toggle('hidden', !(state.index && (name === 'photo' || name === 'live')));
+    $('searchBar').classList.toggle('hidden', !((state.index && name === 'photo') || name === 'live'));
     Object.keys(tabHooks).forEach(k => tabHooks[k](name));
   }
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -841,18 +878,31 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   /* ---------- articol căutat ---------- */
   function setTarget(key) {
     state.target = key || null;
+    if (key) state.targetCode = null;
     if (key && state.index.byArticle.has(key)) $('q').value = state.index.byArticle.get(key)[0].article;
     renderTargetInfo();
     refreshAll();
     saveState();
   }
   $('q').addEventListener('input', () => {
+    const digits = $('q').value.replace(/[\s-]/g, '');
+    if (/^\d{8,14}$/.test(digits)) { setTargetCode(digits); return; }
+    state.targetCode = null;
     const key = Core.normalizeArticle($('q').value);
     if (state.index && state.index.byArticle.has(key)) setTarget(key);
     else if (!key) setTarget(null);
     else { state.target = null; renderTargetInfo('Nu există în document'); refreshAll(); }
   });
-  $('qClear').addEventListener('click', () => { $('q').value = ''; setTarget(null); });
+  $('qClear').addEventListener('click', () => { $('q').value = ''; state.targetCode = null; setTarget(null); });
+
+  // căutare după barcode: doar codul acela se evidențiază în Live, cu bip dublu
+  function setTargetCode(raw) {
+    state.targetCode = Core.canonicalCode(raw);
+    state.target = null;
+    $('q').value = raw;
+    renderTargetInfo();
+    refreshAll();
+  }
 
   function seenCounts() {
     const seen = new Map();
@@ -866,7 +916,13 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 
   function renderTargetInfo(msg) {
     const box = $('targetInfo');
-    if (!state.target) { box.innerHTML = msg ? esc(msg) : 'Alege un articol sau atinge o cutie pe poză.'; return; }
+    if (state.targetCode) {
+      const it = state.index ? Core.lookupCode(state.index, state.targetCode) : null;
+      box.innerHTML = 'Caut barcode-ul <b>' + esc(state.targetCode) + '</b>' + (it ? ' · ' + esc(it.article) + ' mărimea ' + esc(it.size || '?') : '') +
+        '<br>' + (state.codeSeenAt && Date.now() - state.codeSeenAt < 2000 ? '<span class="code-hit">✔ ÎN CADRU</span>' : 'Pornește camera în „Caută model” și plimb-o pe rânduri.');
+      return;
+    }
+    if (!state.target) { box.innerHTML = msg ? esc(msg) : 'Alege un articol, scrie un barcode sau atinge o cutie pe poză.'; return; }
     const list = state.index.byArticle.get(state.target);
     const seen = seenCounts();
     const total = list.reduce((s, i) => s + i.qty, 0);
@@ -1275,19 +1331,39 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return res.filter(r => r.isValid !== false && r.text).map(r => ({ code: r.text, box: toBox(r.position, 1, 1, 0, 0) }));
   }
 
+  // citim cadru după cadru, imediat ce cel anterior e gata (fără pauză fixă)
+  async function liveLoop() {
+    if (!live.stream) return;
+    await liveTick();
+    const v = $('video');
+    if (!live.stream) return;
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => liveLoop());
+    else setTimeout(liveLoop, 16);
+  }
+
   async function liveTick() {
     const v = $('video');
     if (!live.stream || live.busy || !v.videoWidth) return;
     live.busy = true;
     try {
       const now = Date.now();
+      const t0 = performance.now();
       const fresh = Core.dedupeDetections(await detectFrame(v), state.index);
+      live.ms = Math.round(performance.now() - t0);
       // păstrăm puțin detecțiile ca să nu clipească
       fresh.forEach(d => { d.t = now; });
       const keep = live.dets.filter(o => now - o.t < 700 && !fresh.some(f => f.code === o.code));
       live.dets = fresh.concat(keep);
       fresh.forEach(d => live.seenAt.set(d.code, now));
       if (live.mode === 'list') onListFrame(fresh, now, v);
+      else if (state.targetCode && fresh.some(d => listCode(d) === state.targetCode)) {
+        if (!state.codeSeenAt || now - state.codeSeenAt > 1500) { beep(1900, 2); flash(); }
+        state.codeSeenAt = now;
+      }
+      if (state.targetCode && live.mode !== 'list') {
+        const shown = now - (state.codeSeenAt || 0) < 2000;
+        if (shown !== live.codeShown) { live.codeShown = shown; renderTargetInfo(); }
+      }
       drawLive();
     } catch (e) {
       $('liveStatus').textContent = 'Eroare la citire: ' + e.message;
@@ -1305,6 +1381,22 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     live.dets.forEach(d => {
       const b = d.box;
       if (live.mode === 'list') { drawListBox(ctx, d, lw, cv); return; }
+      if (state.targetCode) {
+        const hit = listCode(d) === state.targetCode;
+        ctx.setLineDash([]);
+        ctx.strokeStyle = hit ? '#14a44d' : 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = hit ? lw * 4 : lw;
+        if (hit) { ctx.fillStyle = 'rgba(20,164,77,0.45)'; ctx.fillRect(b.x, b.y, b.w, b.h); }
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        if (hit) {
+          const fs = Math.max(22, cv.width / 14), label = '✔ AICI';
+          ctx.font = 'bold ' + fs + 'px sans-serif';
+          const tw = ctx.measureText(label).width + fs * 0.6, ly = Math.max(0, b.y - fs * 1.4);
+          ctx.fillStyle = '#14a44d'; ctx.fillRect(b.x, ly, tw, fs * 1.4);
+          ctx.fillStyle = '#fff'; ctx.fillText(label, b.x + fs * 0.3, ly + fs * 1.05);
+        }
+        return;
+      }
       const isT = d.item && d.item.articleKey === state.target;
       ctx.setLineDash(d.status === 'unknown' ? [lw * 3, lw * 2] : []);
       if (isT) {
@@ -1327,18 +1419,18 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
         ctx.strokeRect(b.x, b.y, b.w, b.h);
       }
     });
-    if (live.mode === 'list') { $('liveStatus').textContent = 'În cadru: ' + live.dets.length + ' coduri' + (live.detector ? '' : ' · citire software'); return; }
+    if (live.mode === 'list') { $('liveStatus').textContent = 'În cadru: ' + live.dets.length + ' coduri · ' + (live.ms ? live.ms + ' ms/cadru' : '') + (live.detector ? '' : ' · citire software'); return; }
     const ok = live.dets.filter(d => d.status === 'ok').length;
     const tg = live.dets.filter(d => d.item && d.item.articleKey === state.target).length;
     $('liveStatus').textContent = 'În cadru: ' + ok + ' cutii' + (state.target ? ', ' + tg + ' din modelul ales' : '') + (live.detector ? '' : ' · citire software');
   }
 
   async function liveStart() {
-    if (!state.index && live.mode !== 'list') { toast('Încarcă întâi documentul sau alege „Listă"'); return; }
+    if (!state.index && live.mode !== 'list' && !state.targetCode) { toast('Încarcă întâi documentul sau alege „Listă"'); return; }
     initBeep();
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('fără acces la cameră'), { name: 'NotAllowedError' });
-      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false });
     } catch (e) {
       live.stream = null;
       const framed = window.top !== window;
@@ -1354,11 +1446,12 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     await v.play().catch(() => {});
     $('liveStart').classList.add('hidden');
     $('liveStop').classList.remove('hidden');
-    live.timer = setInterval(liveTick, 125);
+    setupZoom();
+    live.timer = true;
+    liveLoop();
   }
 
   function liveStop() {
-    clearInterval(live.timer);
     live.timer = null;
     if (live.stream) live.stream.getTracks().forEach(t => t.stop());
     live.stream = null;
@@ -1368,7 +1461,34 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
     $('liveStart').classList.remove('hidden');
     $('liveStop').classList.add('hidden');
+    $('zoomBox').classList.add('hidden');
   }
+  /* zoom (Chrome pe Android): cutii mai departe */
+  function zoomTrack() { return live.stream && live.stream.getVideoTracks()[0]; }
+  async function applyZoom(z) {
+    const tr = zoomTrack();
+    if (!tr) return;
+    const c = tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!c.zoom) return;
+    z = Math.min(c.zoom.max, Math.max(c.zoom.min, +z));
+    try { await tr.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) { return; }
+    $('zoom').value = z;
+    $('zoomVal').textContent = (+z).toFixed(1) + '×';
+    try { localStorage.setItem('zoom', z); } catch (e) { /* ignorat */ }
+  }
+  function setupZoom() {
+    const tr = zoomTrack();
+    const c = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!c.zoom || c.zoom.max <= c.zoom.min) { $('zoomBox').classList.add('hidden'); return; }
+    $('zoom').min = c.zoom.min; $('zoom').max = c.zoom.max;
+    $('zoomBox').classList.remove('hidden');
+    let z = 1;
+    try { z = +localStorage.getItem('zoom') || 1; } catch (e) { /* ignorat */ }
+    applyZoom(z);
+  }
+  $('zoom').addEventListener('input', ev => applyZoom(ev.target.value));
+  document.querySelectorAll('#zoomBox button').forEach(b => b.addEventListener('click', () => applyZoom(b.dataset.z)));
+
   $('liveStart').addEventListener('click', liveStart);
   $('liveStop').addEventListener('click', liveStop);
   tabHooks.live = name => { if (name !== 'live' && live.stream) liveStop(); };
@@ -1409,14 +1529,30 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   function initBeep() {
     try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { audioCtx = null; }
   }
-  function beep(freq) {
-    if (navigator.vibrate) navigator.vibrate(60);
+  // pornim sunetul la prima atingere (browserul cere un gest al utilizatorului)
+  document.addEventListener('pointerdown', initBeep, { capture: true });
+  function beep(freq, times) {
+    times = times || 1;
+    if (navigator.vibrate) navigator.vibrate(times > 1 ? [120, 60, 120] : 80);
     if (!audioCtx) return;
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.frequency.value = freq || 1400;
-    g.gain.value = 0.25;
-    o.connect(g); g.connect(audioCtx.destination);
-    o.start(); o.stop(audioCtx.currentTime + 0.09);
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime + 0.01;
+    for (let i = 0; i < times; i++) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'square';
+      o.frequency.value = freq || 1500;
+      const st = t0 + i * 0.18;
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.6, st + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.13);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(st); o.stop(st + 0.14);
+    }
+  }
+  function flash() {
+    const w = document.querySelector('.live-wrap');
+    w.classList.add('flash');
+    setTimeout(() => w.classList.remove('flash'), 300);
   }
 
   function setMode(m) {
@@ -1424,6 +1560,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     $('modeFind').classList.toggle('active', m === 'find');
     $('modeList').classList.toggle('active', m === 'list');
     $('listHint').classList.toggle('hidden', m !== 'list');
+    $('listOcrBox').classList.toggle('hidden', m !== 'list');
     $('listBox').classList.toggle('hidden', m !== 'list');
     live.tr = { present: new Map(), pending: new Map() };
     renderList();
@@ -1462,7 +1599,13 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       counts.set(c, (counts.get(c) || 0) + 1);
       if (!boxes.has(c)) boxes.set(c, d);
     });
-    const adds = Core.trackList(live.tr, counts, now);
+    const trusted = new Set([...boxes].filter(([, d]) => d.item).map(([c]) => c));
+    const adds = Core.trackList(live.tr, counts, now, Math.max(1500, 3 * (live.ms || 0)), trusted);
+    // reîncercăm textul pentru rândurile încă incomplete, cât timp cutia e în cadru
+    boxes.forEach((d, code) => {
+      const row = state.list.find(r => r.code === code);
+      if (row && !row.inDoc && !row.reading && (!row.article || !row.size) && (row.tries || 0) < 8 && now - (row.lastTry || 0) > 800) queueOcr(row, video, d.box);
+    });
     if (!adds.length) return;
     adds.forEach(a => {
       const d = boxes.get(a.code);
@@ -1477,6 +1620,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       lastAdded = a.code;
     });
     beep();
+    flash();
     renderList();
     saveState();
   }
@@ -1484,16 +1628,28 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   /* citire text pentru coduri care nu sunt în document */
   const ocrQueue = [];
   let ocrBusy = false;
+  // variante de decupaj în jurul codului: [lățime, înălțime, deplasare x] în multipli ai laturii codului
+  const OCR_CROPS = [[6.5, 3, -2], [4.4, 2.6, 0], [8, 4, -3], [5, 3, 2], [8, 5, 0], [3, 2, 0]];
+  try { $('listOcr').checked = localStorage.getItem('listOcr') === '1'; } catch (e) { /* ignorat */ }
+  $('listOcr').addEventListener('change', () => { try { localStorage.setItem('listOcr', $('listOcr').checked ? '1' : '0'); } catch (e) { /* ignorat */ } renderList(); });
   function queueOcr(row, video, box) {
+    if (!$('listOcr').checked) return;
     const W = video.videoWidth, H = video.videoHeight;
     const m = Math.max(box.w, box.h);
-    const x = Math.max(0, box.x + box.w / 2 - 2.2 * m), y = Math.max(0, box.y + box.h / 2 - 1.3 * m);
-    const w = Math.min(W - x, 4.4 * m), h = Math.min(H - y, 2.6 * m);
-    const k = Math.min(2.5, 1600 / Math.max(w, h));
+    const v = OCR_CROPS[(row.tries || 0) % OCR_CROPS.length];
+    row.tries = (row.tries || 0) + 1;
+    row.lastTry = Date.now();
+    const cxm = box.x + box.w / 2 + v[2] * m, cym = box.y + box.h / 2;
+    const x = Math.max(0, cxm - v[0] / 2 * m), y = Math.max(0, cym - v[1] / 2 * m);
+    const w = Math.min(W - x, v[0] * m), h = Math.min(H - y, v[1] * m);
+    if (w < 20 || h < 20) return;
+    // textul mic trebuie mărit: ținta ~2000 px pe latura lungă
+    const k = Math.min(4, 2000 / Math.max(w, h));
     const cv = document.createElement('canvas');
     cv.width = Math.round(w * k); cv.height = Math.round(h * k);
     const cx = cv.getContext('2d');
-    cx.filter = 'grayscale(1) contrast(1.4)';
+    cx.imageSmoothingQuality = 'high';
+    cx.filter = 'grayscale(1) contrast(1.5)';
     cx.drawImage(video, x, y, w, h, 0, 0, cv.width, cv.height);
     row.reading = true;
     ocrQueue.push({ row, cv });
@@ -1515,6 +1671,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
           const parsed = Core.parseLabelText(text);
           if (!row.article) row.article = art && state.index.byArticle.has(art) ? state.index.byArticle.get(art)[0].article : parsed.article;
           if (!row.size) row.size = parsed.size;
+          row.lastText = text.replace(/\s+/g, ' ').trim().slice(0, 200);
         } catch (e) {
           toast('Textul nu s-a citit: ' + e.message, 3000);
         }
@@ -1535,13 +1692,15 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       (out ? ' · <span style="color:var(--warn)">' + out + ' coduri nu sunt în document</span>' : '');
     $('listRows').innerHTML = rows.map(r =>
       '<div class="lrow' + (r.code === lastAdded ? ' new' : '') + (state.index && !r.inDoc ? ' out' : '') + '" data-code="' + esc(r.code) + '">' +
-      '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : 'Articol') + '" value="' + esc(r.article) + '">' +
+      '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : (!r.inDoc && $('listOcr').checked && (r.tries || 0) < 8 ? 'Articol (ține camera pe etichetă)' : 'Articol')) + '" value="' + esc(r.article) + '">' +
       '<input data-f="size" placeholder="Mărime" value="' + esc(r.size) + '"></div>' +
       '<div class="m">' + esc(r.code) + (r.name ? ' · ' + esc(r.name) : '') + (state.index && !r.inDoc ? ' · nu e în document' : '') + '</div></div>' +
-      '<div class="qty"><button data-d="-1">−</button><span>' + r.qty + '</span><button data-d="1">+</button></div></div>'
+      '<div class="qty"><button class="find" data-find="1" title="Caută în Live">🔍</button><button data-d="-1">−</button><span>' + r.qty + '</span><button data-d="1">+</button></div></div>'
     ).join('') || '<p class="hint">Lista e goală. Pornește camera și apropie-te de etichete.</p>';
   }
   $('listRows').addEventListener('click', ev => {
+    const fb = ev.target.closest('button[data-find]');
+    if (fb) { setMode('find'); setTargetCode(fb.closest('.lrow').dataset.code); toast('Caut codul în cameră'); return; }
     const btn = ev.target.closest('button[data-d]');
     if (!btn) return;
     const code = btn.closest('.lrow').dataset.code;
@@ -1661,6 +1820,24 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   $('resetAll').addEventListener('click', () => $('resetConfirm').classList.remove('hidden'));
   $('resetNo').addEventListener('click', () => $('resetConfirm').classList.add('hidden'));
   $('resetYes').addEventListener('click', clearAll);
+
+  /* versiunea: telefonul poate ține pagina veche în cache ~10 min; verificăm și trecem singuri pe cea nouă */
+  const APP_VERSION = '9';
+  $('appVer').textContent = 'v' + APP_VERSION;
+  async function checkUpdate() {
+    try {
+      const r = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' });
+      const m = (await r.text()).match(/const APP_VERSION = '([^']+)'/);
+      if (m && m[1] !== APP_VERSION && !sessionStorage.getItem('upd' + m[1])) {
+        sessionStorage.setItem('upd' + m[1], '1');
+        location.replace(location.pathname + '?v=' + m[1]);
+      }
+    } catch (e) { /* fără internet: rămânem pe versiunea curentă */ }
+  }
+  if (location.protocol.startsWith('http')) {
+    checkUpdate();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !(live && live.stream)) checkUpdate(); });
+  }
 
   window.addEventListener('load', () => {
     renderTargetInfo();
