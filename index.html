@@ -85,7 +85,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo">PRO SPORT</span> <span class="sub">Sortare marfă</span></div>
+  <div class="brand"><span class="logo">PRO SPORT</span> <span class="sub">Sortare marfă</span> <span id="appVer" class="sub" style="opacity:.6;font-size:11px"></span></div>
   <div id="docBadge" class="badge">Fără document</div>
 </header>
 
@@ -1755,6 +1755,24 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   $('resetAll').addEventListener('click', () => $('resetConfirm').classList.remove('hidden'));
   $('resetNo').addEventListener('click', () => $('resetConfirm').classList.add('hidden'));
   $('resetYes').addEventListener('click', clearAll);
+
+  /* versiunea: telefonul poate ține pagina veche în cache ~10 min; verificăm și trecem singuri pe cea nouă */
+  const APP_VERSION = '8';
+  $('appVer').textContent = 'v' + APP_VERSION;
+  async function checkUpdate() {
+    try {
+      const r = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' });
+      const m = (await r.text()).match(/const APP_VERSION = '([^']+)'/);
+      if (m && m[1] !== APP_VERSION && !sessionStorage.getItem('upd' + m[1])) {
+        sessionStorage.setItem('upd' + m[1], '1');
+        location.replace(location.pathname + '?v=' + m[1]);
+      }
+    } catch (e) { /* fără internet: rămânem pe versiunea curentă */ }
+  }
+  if (location.protocol.startsWith('http')) {
+    checkUpdate();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !(live && live.stream)) checkUpdate(); });
+  }
 
   window.addEventListener('load', () => { renderTargetInfo(); renderList(); loadState(); });
 })();
