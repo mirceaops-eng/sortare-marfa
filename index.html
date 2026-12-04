@@ -180,6 +180,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       <button id="liveStart" class="btn primary">▶ Pornește camera</button>
       <button id="liveStop" class="btn hidden">■ Oprește</button>
     </div>
+    <div class="zoom">
+      <select id="camSel" title="Camera"><option value="">Cameră: automat</option></select>
+      <select id="camRes" title="Rezoluție"><option value="hd">HD (rapid)</option><option value="4k">4K (coduri mici / de departe)</option></select>
+      <button id="torch" class="btn small hidden">🔦 Lanternă</button>
+    </div>
     <div id="zoomBox" class="zoom hidden">
       <span>Zoom</span>
       <button class="btn small" data-z="1">1×</button>
@@ -1357,10 +1362,10 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
         ctx.strokeRect(b.x, b.y, b.w, b.h);
       }
     });
-    if (live.mode === 'list') { $('liveStatus').textContent = 'În cadru: ' + live.dets.length + ' coduri · ' + (live.ms ? live.ms + ' ms/cadru' : '') + (live.detector ? '' : ' · citire software'); return; }
+    if (live.mode === 'list') { $('liveStatus').textContent = 'În cadru: ' + live.dets.length + ' coduri · ' + (live.ms ? live.ms + ' ms/cadru' : '') + (live.res ? ' · ' + live.res : '') + (live.detector ? '' : ' · citire software'); return; }
     const ok = live.dets.filter(d => d.status === 'ok').length;
     const tg = live.dets.filter(d => d.item && d.item.articleKey === state.target).length;
-    $('liveStatus').textContent = 'În cadru: ' + ok + ' cutii' + (state.target ? ', ' + tg + ' din modelul ales' : '') + (live.detector ? '' : ' · citire software');
+    $('liveStatus').textContent = 'În cadru: ' + ok + ' cutii' + (state.target ? ', ' + tg + ' din modelul ales' : '') + (live.ms ? ' · ' + live.ms + ' ms/cadru' : '') + (live.res ? ' · ' + live.res : '') + (live.detector ? '' : ' · citire software');
   }
 
   async function liveStart() {
@@ -1368,7 +1373,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     initBeep();
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('fără acces la cameră'), { name: 'NotAllowedError' });
-      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false });
+      live.stream = await navigator.mediaDevices.getUserMedia({ video: camConstraints(), audio: false });
     } catch (e) {
       live.stream = null;
       const framed = window.top !== window;
@@ -1400,6 +1405,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     $('liveStart').classList.remove('hidden');
     $('liveStop').classList.add('hidden');
     $('zoomBox').classList.add('hidden');
+    $('torch').classList.add('hidden');
   }
   /* zoom (Chrome pe Android): cutii mai departe */
   function zoomTrack() { return live.stream && live.stream.getVideoTracks()[0]; }
@@ -1414,7 +1420,53 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     $('zoomVal').textContent = (+z).toFixed(1) + '×';
     try { localStorage.setItem('zoom', z); } catch (e) { /* ignorat */ }
   }
+  /* cameră, rezoluție, lanternă, focalizare continuă */
+  try { $('camRes').value = localStorage.getItem('camRes') || 'hd'; } catch (e) { /* ignorat */ }
+  function camConstraints() {
+    const big = $('camRes').value === '4k';
+    let dev = '';
+    try { dev = localStorage.getItem('camId') || ''; } catch (e) { /* ignorat */ }
+    const c = { width: { ideal: big ? 3840 : 1920 }, height: { ideal: big ? 2160 : 1080 }, frameRate: { ideal: 30 } };
+    if (dev) c.deviceId = { ideal: dev }; else c.facingMode = 'environment';
+    return c;
+  }
+  async function fillCameras() {
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+      let cur = '';
+      try { cur = localStorage.getItem('camId') || ''; } catch (e) { /* ignorat */ }
+      $('camSel').innerHTML = '<option value="">Cameră: automat</option>' + devs.map((d, i) =>
+        '<option value="' + esc(d.deviceId) + '">' + esc(d.label || ('Camera ' + (i + 1))) + '</option>').join('');
+      $('camSel').value = devs.some(d => d.deviceId === cur) ? cur : '';
+    } catch (e) { /* ignorat */ }
+  }
+  async function restartCamera() {
+    if (!live.stream) return;
+    liveStop();
+    await liveStart();
+  }
+  $('camSel').addEventListener('change', () => { try { localStorage.setItem('camId', $('camSel').value); } catch (e) { /* ignorat */ } restartCamera(); });
+  $('camRes').addEventListener('change', () => { try { localStorage.setItem('camRes', $('camRes').value); } catch (e) { /* ignorat */ } restartCamera(); });
+  let torchOn = false;
+  $('torch').addEventListener('click', async () => {
+    const tr = zoomTrack();
+    if (!tr) return;
+    try { await tr.applyConstraints({ advanced: [{ torch: !torchOn }] }); torchOn = !torchOn; $('torch').classList.toggle('primary', torchOn); } catch (e) { toast('Lanterna nu merge pe această cameră'); }
+  });
+  function setupCameraExtras() {
+    const tr = zoomTrack();
+    const c = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    torchOn = false;
+    $('torch').classList.remove('primary');
+    $('torch').classList.toggle('hidden', !c.torch);
+    if (c.focusMode && c.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    fillCameras();
+    const st = tr && tr.getSettings ? tr.getSettings() : {};
+    if (st.width) live.res = st.width + '×' + st.height;
+  }
+
   function setupZoom() {
+    setupCameraExtras();
     const tr = zoomTrack();
     const c = tr && tr.getCapabilities ? tr.getCapabilities() : {};
     if (!c.zoom || c.zoom.max <= c.zoom.min) { $('zoomBox').classList.add('hidden'); return; }
@@ -1757,7 +1809,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   $('resetYes').addEventListener('click', clearAll);
 
   /* versiunea: telefonul poate ține pagina veche în cache ~10 min; verificăm și trecem singuri pe cea nouă */
-  const APP_VERSION = '8';
+  const APP_VERSION = '9';
   $('appVer').textContent = 'v' + APP_VERSION;
   async function checkUpdate() {
     try {
