@@ -63,6 +63,9 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 .tabs button{border:0;background:none;padding:8px 0 7px;font-size:18px;color:var(--g);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tabs button span{font-size:11px}
 .tabs button.active{color:var(--blue)}
+.live-wrap.flash{outline:6px solid var(--ok);outline-offset:-6px}
+.lrow .find{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:#eef2ff;font-size:16px}
+.code-hit{color:var(--ok);font-weight:800}
 .zoom{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:13px;color:var(--g)}
 .zoom input{flex:1}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
@@ -87,7 +90,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 </header>
 
 <div id="searchBar" class="search hidden">
-  <input id="q" list="articles" placeholder="Scrie articolul (ex. 7X000345 AF11988)" autocomplete="off">
+  <input id="q" list="articles" placeholder="Articol sau barcode (ex. IF1960 sau 4067888…)" inputmode="text" autocomplete="off">
   <datalist id="articles"></datalist>
   <button id="qClear" class="ghost" aria-label="Șterge">✕</button>
   <div id="targetInfo" class="target-info"></div>
@@ -525,7 +528,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 
   // listă cutie cu cutie: un cod se adaugă după 2 cadre la rând; se numără din nou doar după ce a lipsit din cadru > gap ms.
   // counts: Map cod -> câte cutii cu acel cod sunt în cadru acum
-  function trackList(tr, counts, now, gap) {
+  function trackList(tr, counts, now, gap, trusted) {
     gap = gap || 1500;
     const adds = [];
     for (const [code, c] of counts) {
@@ -537,7 +540,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       }
       let pend = tr.pending.get(code);
       if (!pend || now - pend.last > 2500) pend = { hits: 0, last: now };
-      pend.hits++;
+      pend.hits += trusted && trusted.has(code) ? 2 : 1; // cod din document: nu poate fi citire greșită
       pend.last = now;
       tr.pending.set(code, pend);
       if (pend.hits >= 2) {
@@ -605,7 +608,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  const state = { rows: null, map: null, index: null, photos: [], found: new Map(), target: null, list: [] };
+  const state = { rows: null, map: null, index: null, photos: [], found: new Map(), target: null, list: [], targetCode: null, codeSeenAt: 0 };
   window.__state = state;
 
   /* ---------- utilitare ---------- */
@@ -719,7 +722,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   function showTab(name) {
     document.querySelectorAll('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-    $('searchBar').classList.toggle('hidden', !(state.index && (name === 'photo' || name === 'live')));
+    $('searchBar').classList.toggle('hidden', !((state.index && name === 'photo') || name === 'live'));
     Object.keys(tabHooks).forEach(k => tabHooks[k](name));
   }
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -832,18 +835,31 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   /* ---------- articol căutat ---------- */
   function setTarget(key) {
     state.target = key || null;
+    if (key) state.targetCode = null;
     if (key && state.index.byArticle.has(key)) $('q').value = state.index.byArticle.get(key)[0].article;
     renderTargetInfo();
     refreshAll();
     saveState();
   }
   $('q').addEventListener('input', () => {
+    const digits = $('q').value.replace(/[\s-]/g, '');
+    if (/^\d{8,14}$/.test(digits)) { setTargetCode(digits); return; }
+    state.targetCode = null;
     const key = Core.normalizeArticle($('q').value);
     if (state.index && state.index.byArticle.has(key)) setTarget(key);
     else if (!key) setTarget(null);
     else { state.target = null; renderTargetInfo('Nu există în document'); refreshAll(); }
   });
-  $('qClear').addEventListener('click', () => { $('q').value = ''; setTarget(null); });
+  $('qClear').addEventListener('click', () => { $('q').value = ''; state.targetCode = null; setTarget(null); });
+
+  // căutare după barcode: doar codul acela se evidențiază în Live, cu bip dublu
+  function setTargetCode(raw) {
+    state.targetCode = Core.canonicalCode(raw);
+    state.target = null;
+    $('q').value = raw;
+    renderTargetInfo();
+    refreshAll();
+  }
 
   function seenCounts() {
     const seen = new Map();
@@ -857,7 +873,13 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 
   function renderTargetInfo(msg) {
     const box = $('targetInfo');
-    if (!state.target) { box.innerHTML = msg ? esc(msg) : 'Alege un articol sau atinge o cutie pe poză.'; return; }
+    if (state.targetCode) {
+      const it = state.index ? Core.lookupCode(state.index, state.targetCode) : null;
+      box.innerHTML = 'Caut barcode-ul <b>' + esc(state.targetCode) + '</b>' + (it ? ' · ' + esc(it.article) + ' mărimea ' + esc(it.size || '?') : '') +
+        '<br>' + (state.codeSeenAt && Date.now() - state.codeSeenAt < 2000 ? '<span class="code-hit">✔ ÎN CADRU</span>' : 'Pornește camera în „Caută model” și plimb-o pe rânduri.');
+      return;
+    }
+    if (!state.target) { box.innerHTML = msg ? esc(msg) : 'Alege un articol, scrie un barcode sau atinge o cutie pe poză.'; return; }
     const list = state.index.byArticle.get(state.target);
     const seen = seenCounts();
     const total = list.reduce((s, i) => s + i.qty, 0);
@@ -1273,6 +1295,14 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       live.dets = fresh.concat(keep);
       fresh.forEach(d => live.seenAt.set(d.code, now));
       if (live.mode === 'list') onListFrame(fresh, now, v);
+      else if (state.targetCode && fresh.some(d => listCode(d) === state.targetCode)) {
+        if (!state.codeSeenAt || now - state.codeSeenAt > 1500) { beep(1900, 2); flash(); }
+        state.codeSeenAt = now;
+      }
+      if (state.targetCode && live.mode !== 'list') {
+        const shown = now - (state.codeSeenAt || 0) < 2000;
+        if (shown !== live.codeShown) { live.codeShown = shown; renderTargetInfo(); }
+      }
       drawLive();
     } catch (e) {
       $('liveStatus').textContent = 'Eroare la citire: ' + e.message;
@@ -1290,6 +1320,22 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     live.dets.forEach(d => {
       const b = d.box;
       if (live.mode === 'list') { drawListBox(ctx, d, lw, cv); return; }
+      if (state.targetCode) {
+        const hit = listCode(d) === state.targetCode;
+        ctx.setLineDash([]);
+        ctx.strokeStyle = hit ? '#14a44d' : 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = hit ? lw * 4 : lw;
+        if (hit) { ctx.fillStyle = 'rgba(20,164,77,0.45)'; ctx.fillRect(b.x, b.y, b.w, b.h); }
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        if (hit) {
+          const fs = Math.max(22, cv.width / 14), label = '✔ AICI';
+          ctx.font = 'bold ' + fs + 'px sans-serif';
+          const tw = ctx.measureText(label).width + fs * 0.6, ly = Math.max(0, b.y - fs * 1.4);
+          ctx.fillStyle = '#14a44d'; ctx.fillRect(b.x, ly, tw, fs * 1.4);
+          ctx.fillStyle = '#fff'; ctx.fillText(label, b.x + fs * 0.3, ly + fs * 1.05);
+        }
+        return;
+      }
       const isT = d.item && d.item.articleKey === state.target;
       ctx.setLineDash(d.status === 'unknown' ? [lw * 3, lw * 2] : []);
       if (isT) {
@@ -1318,7 +1364,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   }
 
   async function liveStart() {
-    if (!state.index && live.mode !== 'list') { toast('Încarcă întâi documentul sau alege „Listă"'); return; }
+    if (!state.index && live.mode !== 'list' && !state.targetCode) { toast('Încarcă întâi documentul sau alege „Listă"'); return; }
     initBeep();
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('fără acces la cameră'), { name: 'NotAllowedError' });
@@ -1418,14 +1464,30 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   function initBeep() {
     try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { audioCtx = null; }
   }
-  function beep(freq) {
-    if (navigator.vibrate) navigator.vibrate(60);
+  // pornim sunetul la prima atingere (browserul cere un gest al utilizatorului)
+  document.addEventListener('pointerdown', initBeep, { capture: true });
+  function beep(freq, times) {
+    times = times || 1;
+    if (navigator.vibrate) navigator.vibrate(times > 1 ? [120, 60, 120] : 80);
     if (!audioCtx) return;
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.frequency.value = freq || 1400;
-    g.gain.value = 0.25;
-    o.connect(g); g.connect(audioCtx.destination);
-    o.start(); o.stop(audioCtx.currentTime + 0.09);
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime + 0.01;
+    for (let i = 0; i < times; i++) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'square';
+      o.frequency.value = freq || 1500;
+      const st = t0 + i * 0.18;
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.6, st + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.13);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(st); o.stop(st + 0.14);
+    }
+  }
+  function flash() {
+    const w = document.querySelector('.live-wrap');
+    w.classList.add('flash');
+    setTimeout(() => w.classList.remove('flash'), 300);
   }
 
   function setMode(m) {
@@ -1472,7 +1534,8 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       counts.set(c, (counts.get(c) || 0) + 1);
       if (!boxes.has(c)) boxes.set(c, d);
     });
-    const adds = Core.trackList(live.tr, counts, now, Math.max(1500, 3 * (live.ms || 0)));
+    const trusted = new Set([...boxes].filter(([, d]) => d.item).map(([c]) => c));
+    const adds = Core.trackList(live.tr, counts, now, Math.max(1500, 3 * (live.ms || 0)), trusted);
     // reîncercăm textul pentru rândurile încă incomplete, cât timp cutia e în cadru
     boxes.forEach((d, code) => {
       const row = state.list.find(r => r.code === code);
@@ -1492,6 +1555,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       lastAdded = a.code;
     });
     beep();
+    flash();
     renderList();
     saveState();
   }
@@ -1566,10 +1630,12 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : (!r.inDoc && $('listOcr').checked && (r.tries || 0) < 8 ? 'Articol (ține camera pe etichetă)' : 'Articol')) + '" value="' + esc(r.article) + '">' +
       '<input data-f="size" placeholder="Mărime" value="' + esc(r.size) + '"></div>' +
       '<div class="m">' + esc(r.code) + (r.name ? ' · ' + esc(r.name) : '') + (state.index && !r.inDoc ? ' · nu e în document' : '') + '</div></div>' +
-      '<div class="qty"><button data-d="-1">−</button><span>' + r.qty + '</span><button data-d="1">+</button></div></div>'
+      '<div class="qty"><button class="find" data-find="1" title="Caută în Live">🔍</button><button data-d="-1">−</button><span>' + r.qty + '</span><button data-d="1">+</button></div></div>'
     ).join('') || '<p class="hint">Lista e goală. Pornește camera și apropie-te de etichete.</p>';
   }
   $('listRows').addEventListener('click', ev => {
+    const fb = ev.target.closest('button[data-find]');
+    if (fb) { setMode('find'); setTargetCode(fb.closest('.lrow').dataset.code); toast('Caut codul în cameră'); return; }
     const btn = ev.target.closest('button[data-d]');
     if (!btn) return;
     const code = btn.closest('.lrow').dataset.code;
