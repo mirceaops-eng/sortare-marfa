@@ -88,7 +88,14 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     <div id="mapBox" class="hidden">
       <p class="hint">Verifică ce este în fiecare coloană:</p>
       <div class="table-wrap"><table id="preview"></table></div>
+      <div id="formatNote" class="hint hidden"></div>
       <label class="check"><input id="hasHeader" type="checkbox"> Primul rând este titlu</label>
+      <label class="check">Mărimile din document:
+        <select id="sizeScheme">
+          <option value="eu">EU (rămân cum sunt)</option>
+          <option value="ea7-us">US EA7 → transformă în EU</option>
+        </select>
+      </label>
       <button id="mapOk" class="btn primary">Confirmă</button>
       <div id="docConfirm" class="confirm hidden">
         <p>Ai deja o sortare începută. Documentul nou șterge pozele și bifările de acum. Continui?</p>
@@ -178,6 +185,23 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return normalizeArticle(s).replace(/[OQDILZSBG]/g, c => OCR_MAP[c]);
   }
 
+  // tabelul ProSport EA7 încălțăminte, US -> EU (1/3 fără zecimală, 2/3 = .5)
+  const EA7_US_EU = { '2': '33', '2.5': '34', '3': '34.5', '3.5': '35', '4': '36', '4.5': '36.5', '5': '37', '5.5': '38', '6': '38.5',
+    '6.5': '39', '7': '40', '7.5': '40.5', '8': '41', '8.5': '42', '9': '42.5', '9.5': '43', '10': '44', '10.5': '44.5', '11': '45',
+    '11.5': '46', '12': '46.5', '12.5': '47', '13': '48', '13.5': '48.5', '14': '49' };
+
+  function convertSize(v, scheme) {
+    let t = cellText(v).replace(',', '.').replace(/\s+/g, ' ').trim();
+    if (scheme === 'ea7-us') {
+      const k = String(parseFloat(t));
+      return /^\d+(\.5)?$/.test(t) && EA7_US_EU[k] ? EA7_US_EU[k] : t;
+    }
+    const m = t.match(/^(\d+) ?(1\/2|2\/3|1\/3)$/);
+    if (m) return m[2] === '1/3' ? m[1] : m[1] + '.5';
+    if (/^\d+\.0$/.test(t)) t = t.slice(0, -2);
+    return t;
+  }
+
   const SIZE_RE = /^(\d{1,2}([.,]5)?( ?\d\/\d)?|\d{0,1}X{0,4}[SL]|M|XXS|XXL|XXXL|ONE ?SIZE|OS|UNI|TU)$/i;
   const HEAD = {
     article: /artic|артик|article|sku|model/i,
@@ -203,6 +227,17 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 
   function guessColumns(rows) {
     const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+    // exportul logistic EA7: Style + Fabric + Color + GTIN + Size, mărimi US
+    for (let h = 0; h < Math.min(rows.length, 10); h++) {
+      const head = (rows[h] || []).map(c => cellText(c).toLowerCase());
+      const col = name => head.indexOf(name);
+      if (col('style') >= 0 && col('fabric') >= 0 && col('color') >= 0 && col('gtin') >= 0 && col('size') >= 0) {
+        const qty = col('delivery quantity');
+        const name = col('article description');
+        return { article: col('style'), composite: [col('style'), col('fabric'), col('color')], name: name >= 0 ? name : null,
+          size: col('size'), barcode: col('gtin'), qty: qty >= 0 ? qty : null, headerRows: h + 1, sizeScheme: 'ea7-us' };
+      }
+    }
     const isCode = t => /^\d{8,14}$/.test(t.replace(/\s/g, ''));
     let barcode = -1;
     let best = 0;
@@ -213,7 +248,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     // toate rândurile de dinainte de primul cod valid = titluri
     let headerRows = 0;
     if (barcode >= 0) while (headerRows < rows.length && !isCode(cellText(rows[headerRows][barcode]))) headerRows++;
-    const res = { article: -1, name: null, size: -1, barcode, qty: null, headerRows };
+    const res = { article: -1, name: null, size: -1, barcode, qty: null, headerRows, sizeScheme: 'eu' };
     const used = new Set(barcode >= 0 ? [barcode] : []);
 
     if (headerRows) {
@@ -273,11 +308,12 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     const conflicts = [];
     for (let r = map.headerRows || 0; r < rows.length; r++) {
       const row = rows[r] || [];
-      const article = cellText(row[map.article]);
+      const article = map.composite ? map.composite.map(c => cellText(row[c])).join('-') : cellText(row[map.article]);
       // rânduri fără cod valid (titluri, totaluri) nu sunt produse
       if (!/^\d{8,14}$/.test(cellText(row[map.barcode]).replace(/\s/g, ''))) continue;
       const code = normalizeCode(row[map.barcode]);
-      const size = cellText(row[map.size]);
+      const sizeOrig = cellText(row[map.size]);
+      const size = convertSize(sizeOrig, map.sizeScheme || 'eu');
       let qty = map.qty === null || map.qty === undefined ? 1 : parseInt(cellText(row[map.qty]), 10);
       if (!(qty >= 0)) qty = 1;
       const key = code || normalizeArticle(article) + '|' + size;
@@ -297,6 +333,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
         articleKey: normalizeArticle(article),
         name: map.name === null || map.name === undefined ? '' : cellText(row[map.name]),
         size,
+        sizeOrig,
         code,
         qty,
       };
@@ -398,7 +435,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return out.map(({ key, ...rest }) => rest);
   }
 
-  return { canTake, invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
+  return { canTake, convertSize, invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
 });
 </script>
 <script>/* Interfața aplicației. Depinde de Core (core.js), XLSX (SheetJS), ZXingWASM, Tesseract (încărcat la cerere). */
@@ -524,6 +561,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   /* ---------- document ---------- */
   const ROLES = [['', '—'], ['article', 'Articol'], ['name', 'Denumire'], ['size', 'Mărime'], ['barcode', 'Barcode'], ['qty', 'Cantitate']];
   let pendingRows = null;
+  let pendingGuess = null;
 
   function readSheet(buf) {
     const wb = XLSX.read(buf, { type: 'array' });
@@ -541,7 +579,8 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       const rows = readSheet(new Uint8Array(await f.arrayBuffer()));
       if (!rows.length) throw new Error('Fișierul e gol');
       pendingRows = rows;
-      renderMapping(rows, Core.guessColumns(rows));
+      pendingGuess = Core.guessColumns(rows);
+      renderMapping(rows, pendingGuess);
     } catch (e) {
       $('docError').textContent = 'Nu am putut citi fișierul: ' + e.message;
       $('docError').classList.remove('hidden');
@@ -561,15 +600,22 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       html += '<tr>' + [...Array(width).keys()].map(c => '<td>' + esc(Core.cellText(r[c])).slice(0, 40) + '</td>').join('') + '</tr>';
     });
     $('preview').innerHTML = html;
-    $('hasHeader').checked = g.headerRows === 1;
+    $('hasHeader').checked = g.headerRows >= 1;
+    $('sizeScheme').value = g.sizeScheme || 'eu';
+    $('formatNote').textContent = g.composite ? 'Format EA7 recunoscut: Articol = Style-Fabric-Color, mărimile US se transformă în EU.' : '';
+    $('formatNote').classList.toggle('hidden', !g.composite);
     $('mapBox').classList.remove('hidden');
     $('docConfirm').classList.add('hidden');
     $('docSummary').classList.add('hidden');
   }
 
   $('mapOk').addEventListener('click', () => {
-    const map = { article: -1, name: null, size: -1, barcode: -1, qty: null, headerRows: $('hasHeader').checked ? 1 : 0 };
+    const g = pendingGuess || {};
+    const map = { article: -1, name: null, size: -1, barcode: -1, qty: null, sizeScheme: $('sizeScheme').value,
+      headerRows: $('hasHeader').checked ? Math.max(1, g.headerRows || 0) : 0 };
     document.querySelectorAll('#preview select').forEach(s => { if (s.value) map[s.value] = +s.dataset.col; });
+    // articolul compus EA7 rămâne cât timp coloana Articol nu a fost schimbată
+    if (g.composite && map.article === g.article) map.composite = g.composite;
     if (map.barcode < 0 || map.article < 0) {
       $('docError').textContent = 'Alege cel puțin coloanele Articol și Barcode.';
       $('docError').classList.remove('hidden');
@@ -615,6 +661,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     const pairs = items.reduce((s, i) => s + i.qty, 0);
     $('mapBox').classList.add('hidden');
     $('docSummary').innerHTML = '<b>' + state.index.byArticle.size + ' articole</b>, ' + items.length + ' mărimi, ' + pairs + ' bucăți în total.' +
+      '<br>Mărimi afișate în <b>EU</b>' + (map.sizeScheme === 'ea7-us' ? ' (transformate din US EA7)' : '') + '.' +
       '<br><span class="hint">Mergi la „Poze" sau „Live" și caută un articol.</span>';
     const bad = Core.invalidCodes(state.index);
     if (bad.length) {

@@ -105,3 +105,24 @@ test('aceeași cutie citită de două ori în poză apare o singură dată', () 
   assert.strictEqual(dets.filter(d => d.status === 'ok').length, 2);
   assert.strictEqual(dets.filter(d => d.status === 'unknown').length, 1);
 });
+
+test('mărimile US EA7 se transformă în EU', () => {
+  assert.strictEqual(Core.convertSize('9', 'ea7-us'), '42.5');
+  assert.strictEqual(Core.convertSize('10,5', 'ea7-us'), '44.5');
+  assert.strictEqual(Core.convertSize('42 2/3', 'eu'), '42.5');
+  assert.strictEqual(Core.convertSize('42 1/3', 'eu'), '42');
+  assert.strictEqual(Core.convertSize('M', 'eu'), 'M');
+});
+
+test('exportul EA7 e recunoscut, cu articol compus', () => {
+  const rows = [
+    ['Style', 'Fabric', 'Color', 'GTIN', 'Size', 'Delivery Quantity', 'Article Description'],
+    ['X8X001', 'XCC51', 'A120', '8050872345671', '9', 2, 'Sneaker'],
+  ];
+  const g = Core.guessColumns(rows);
+  assert.strictEqual(g.sizeScheme, 'ea7-us');
+  const idx = Core.buildIndex(rows, g);
+  assert.strictEqual(idx.items[0].article, 'X8X001-XCC51-A120');
+  assert.strictEqual(idx.items[0].size, '42.5');
+  assert.strictEqual(idx.items[0].qty, 2);
+});
