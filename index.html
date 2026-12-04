@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Sortare marfă ProSport</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1d1f24">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>:root{--blue:#1f4bd8;--blue-d:#163a9e;--ink:#1d1f24;--g:#6b7280;--line:#e3e6ec;--bg:#f4f6fa;--ok:#14a44d;--warn:#f08c00;--bad:#d64545}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+.hidden{display:none!important}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--ink);color:#fff}
+.logo{font-weight:900;font-style:italic;letter-spacing:.5px;color:#fff}
+.sub{color:#b9c3d9;font-size:13px;margin-left:6px}
+.badge{font-size:12px;background:#33363d;padding:4px 8px;border-radius:12px;white-space:nowrap}
+.badge.ok{background:var(--blue)}
+.search{position:sticky;top:44px;z-index:4;background:#fff;border-bottom:1px solid var(--line);padding:8px 10px;display:grid;grid-template-columns:1fr auto;gap:6px}
+.search input{width:100%;padding:11px 12px;font-size:16px;border:2px solid var(--line);border-radius:10px}
+.search input:focus{outline:none;border-color:var(--blue)}
+.target-info{grid-column:1/3;font-size:13px;color:var(--g)}
+.target-info b{color:var(--ink)}
+.sizes{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.chip{font-size:12px;padding:2px 7px;border-radius:10px;background:#eef1f6;border:1px solid var(--line)}
+.chip.seen{background:#e3f6ea;border-color:#9fd8b2}
+.chip.taken{background:var(--ok);color:#fff;border-color:var(--ok)}
+main{padding:12px 12px 90px}
+h2{font-size:18px;margin:4px 0 6px}
+.hint{color:var(--g);font-size:13px;margin:6px 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:15px;font-weight:600;cursor:pointer}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.danger{color:var(--bad);border-color:#f1c4c4}
+.btn.small{padding:7px 10px;font-size:13px}
+.btn.filter.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ghost{border:0;background:none;font-size:18px;color:var(--g);padding:0 8px}
+.file{position:relative;overflow:hidden}
+.file input{position:absolute;inset:0;opacity:0}
+.table-wrap{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;max-height:320px}
+table{border-collapse:collapse;font-size:12px;min-width:100%}
+td,th{border-bottom:1px solid var(--line);padding:5px 7px;white-space:nowrap;text-align:left}
+th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--blue);background:#eef2ff}
+.check{display:flex;gap:8px;align-items:center;margin:10px 0;font-size:14px}
+.summary{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+.error{background:#fdecec;color:var(--bad);border-radius:10px;padding:10px 12px;margin:10px 0}
+.status{font-size:13px;color:var(--g);margin:6px 0}
+.photo{background:#fff;border:1px solid var(--line);border-radius:12px;margin:10px 0;overflow:hidden}
+.photo-head{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;font-size:13px;color:var(--g)}
+.photo canvas{display:block;width:100%;height:auto;touch-action:manipulation}
+.live-wrap{position:relative;background:#000;border-radius:12px;overflow:hidden;min-height:200px}
+.live-wrap video,.live-wrap canvas{display:block;width:100%;height:auto}
+.live-wrap canvas{position:absolute;inset:0;height:100%}
+.art{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:8px 0}
+.art.done{border-left:4px solid var(--ok)}
+.art.inc{border-left:4px solid var(--warn)}
+.art .t{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:14px}
+.art .n{color:var(--g);font-size:12px;margin:2px 0 4px}
+.chip.miss{background:#fff4e5;border-color:#f6c77d}
+.confirm{background:#fff;border:2px solid var(--bad);border-radius:10px;padding:10px 12px}
+.toast{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:9;max-width:90%;text-align:center}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+.tabs button{border:0;background:none;padding:8px 0 7px;font-size:18px;color:var(--g);display:flex;flex-direction:column;align-items:center;gap:2px}
+.tabs button span{font-size:11px}
+.tabs button.active{color:var(--blue)}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/iife/reader/index.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">PRO SPORT</span> <span class="sub">Sortare marfă</span></div>
+  <div id="docBadge" class="badge">Fără document</div>
+</header>
+
+<div id="searchBar" class="search hidden">
+  <input id="q" list="articles" placeholder="Scrie articolul (ex. 7X000345 AF11988)" autocomplete="off">
+  <datalist id="articles"></datalist>
+  <button id="qClear" class="ghost" aria-label="Șterge">✕</button>
+  <div id="targetInfo" class="target-info"></div>
+</div>
+
+<main>
+  <section id="tab-doc" class="tab">
+    <h2>1. Documentul furnizorului</h2>
+    <p class="hint">Încarcă fișierul Excel sau CSV cu articol, mărime, barcode (și cantitate). Fișierul rămâne doar în telefon.</p>
+    <label class="btn primary file">Încarcă document (Excel/CSV)<input id="docFile" type="file" accept=".xlsx,.xls,.csv,.xlsm"></label>
+    <div id="mapBox" class="hidden">
+      <p class="hint">Verifică ce este în fiecare coloană:</p>
+      <div class="table-wrap"><table id="preview"></table></div>
+      <label class="check"><input id="hasHeader" type="checkbox"> Primul rând este titlu</label>
+      <button id="mapOk" class="btn primary">Confirmă</button>
+    </div>
+    <div id="docSummary" class="summary hidden"></div>
+    <div id="docError" class="error hidden"></div>
+  </section>
+
+  <section id="tab-photo" class="tab hidden">
+    <div class="row">
+      <label class="btn primary file">📷 Fă poză<input id="photoCam" type="file" accept="image/*" capture="environment"></label>
+      <label class="btn file">🖼 Din galerie<input id="photoGal" type="file" accept="image/*" multiple></label>
+    </div>
+    <p class="hint">Fotografiază de la max. 60–80 cm, 1–2 coloane de cutii, cu etichetele spre cameră. Atinge o cutie gri ca să-i alegi modelul; atinge o cutie verde ca s-o bifezi „luată".</p>
+    <div id="photoStatus" class="status"></div>
+    <div id="photoList"></div>
+  </section>
+
+  <section id="tab-live" class="tab hidden">
+    <div class="live-wrap">
+      <video id="video" playsinline muted></video>
+      <canvas id="liveCanvas"></canvas>
+    </div>
+    <div class="row">
+      <button id="liveStart" class="btn primary">▶ Pornește camera</button>
+      <button id="liveStop" class="btn hidden">■ Oprește</button>
+    </div>
+    <div id="liveStatus" class="status"></div>
+  </section>
+
+  <section id="tab-report" class="tab hidden">
+    <div class="row">
+      <button class="btn small filter active" data-f="all">Toate</button>
+      <button class="btn small filter" data-f="inc">Incomplete</button>
+      <button class="btn small filter" data-f="done">Complete</button>
+    </div>
+    <div id="reportTotals" class="summary"></div>
+    <div id="reportList"></div>
+    <div class="row">
+      <button id="exportCsv" class="btn">⬇ Export CSV</button>
+      <button id="copyCsv" class="btn">📋 Copiază pentru Excel</button>
+      <button id="resetAll" class="btn danger">Șterge tot</button>
+    </div>
+    <div id="resetConfirm" class="confirm hidden">
+      <p>Ștergi documentul, pozele și bifările?</p>
+      <button id="resetYes" class="btn danger">Da, șterge</button>
+      <button id="resetNo" class="btn">Nu</button>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+
+<nav class="tabs">
+  <button data-tab="doc" class="active">📄<span>Document</span></button>
+  <button data-tab="photo">🖼<span>Poze</span></button>
+  <button data-tab="live">🎥<span>Live</span></button>
+  <button data-tab="report">📋<span>Raport</span></button>
+</nav>
+
+<script>/* Logica de bază: normalizare, index document, potrivire coduri și text, raport. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Core = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  function cellText(v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') return Number.isInteger(v) ? BigInt(v).toString() : String(v);
+    return String(v).trim();
+  }
+
+  function normalizeCode(v) {
+    return cellText(v).replace(/\D/g, '').replace(/^0+/, '');
+  }
+
+  function normalizeArticle(s) {
+    return cellText(s).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  }
+
+  const OCR_MAP = { O: '0', Q: '0', D: '0', I: '1', L: '1', Z: '2', S: '5', B: '8', G: '6' };
+  function ocrKey(s) {
+    return normalizeArticle(s).replace(/[OQDILZSBG]/g, c => OCR_MAP[c]);
+  }
+
+  const SIZE_RE = /^(\d{1,2}([.,]5)?( ?\d\/\d)?|\d{0,1}X{0,4}[SL]|M|XXS|XXL|XXXL|ONE ?SIZE|OS|UNI|TU)$/i;
+  const HEAD = {
+    article: /artic|артик|article|sku|model/i,
+    name: /denum|наимен|назван|name|descr/i,
+    size: /m[aă]rim|размер|size|^sz$/i,
+    barcode: /barc|штрих|ean|cod.*bar|gtin|upc/i,
+    qty: /cant|кол|qty|quant|buc/i,
+  };
+
+  function colValues(rows, c, from) {
+    const out = [];
+    for (let r = from; r < rows.length; r++) {
+      const t = cellText(rows[r][c]);
+      if (t !== '') out.push(t);
+    }
+    return out;
+  }
+
+  function frac(vals, fn) {
+    if (!vals.length) return 0;
+    return vals.filter(fn).length / vals.length;
+  }
+
+  function guessColumns(rows) {
+    const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+    const isCode = t => /^\d{8,14}$/.test(t.replace(/\s/g, ''));
+    let barcode = -1;
+    let best = 0;
+    for (let c = 0; c < width; c++) {
+      const f = frac(colValues(rows, c, 0), isCode);
+      if (f >= 0.6 && f > best) { best = f; barcode = c; }
+    }
+    // toate rândurile de dinainte de primul cod valid = titluri
+    let headerRows = 0;
+    if (barcode >= 0) while (headerRows < rows.length && !isCode(cellText(rows[headerRows][barcode]))) headerRows++;
+    const res = { article: -1, name: null, size: -1, barcode, qty: null, headerRows };
+    const used = new Set(barcode >= 0 ? [barcode] : []);
+
+    if (headerRows) {
+      for (const key of ['qty', 'size', 'barcode', 'name', 'article']) {
+        for (let c = 0; c < width; c++) {
+          if (used.has(c) && key !== 'barcode') continue;
+          if (HEAD[key].test(cellText(rows[headerRows - 1][c]))) {
+            if (key === 'barcode') { if (c !== barcode && frac(colValues(rows, c, headerRows), isCode) >= 0.6) { used.delete(barcode); res.barcode = c; used.add(c); } break; }
+            res[key] = c; used.add(c); break;
+          }
+        }
+      }
+    }
+
+    const free = () => [...Array(width).keys()].filter(c => !used.has(c));
+    const stats = c => {
+      const vals = colValues(rows, c, headerRows);
+      const nums = vals.map(Number).filter(n => !isNaN(n));
+      return {
+        vals,
+        avgLen: vals.reduce((s, v) => s + v.length, 0) / (vals.length || 1),
+        spaces: frac(vals, v => /\s/.test(v)),
+        alnum: frac(vals, v => /[A-Za-z]/.test(v) && /\d/.test(v)),
+        sizeLike: frac(vals, v => SIZE_RE.test(v)),
+        letters: frac(vals, v => /[A-Za-z]/.test(v)),
+        ints: nums.length === vals.length && vals.length > 0 && nums.every(n => Number.isInteger(n) && n >= 0 && n < 1000),
+        mean: nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0,
+      };
+    };
+
+    if (res.name === null) {
+      let pick = null, len = 0;
+      for (const c of free()) { const s = stats(c); if (s.spaces >= 0.5 && s.avgLen > len) { len = s.avgLen; pick = c; } }
+      if (pick !== null) { res.name = pick; used.add(pick); }
+    }
+    if (res.article < 0) {
+      let pick = -1, len = Infinity;
+      for (const c of free()) { const s = stats(c); if (s.alnum >= 0.7 && s.avgLen < len) { len = s.avgLen; pick = c; } }
+      if (pick >= 0) { res.article = pick; used.add(pick); }
+    }
+    const cands = free().map(c => ({ c, s: stats(c) })).filter(x => x.s.sizeLike >= 0.8);
+    if (res.size < 0 && cands.length) {
+      cands.sort((a, b) => (b.s.letters - a.s.letters) || (b.s.mean - a.s.mean));
+      res.size = cands[0].c; used.add(res.size);
+    }
+    if (res.qty === null) {
+      const q = cands.filter(x => x.c !== res.size && x.s.ints);
+      if (q.length) { res.qty = q[0].c; used.add(q[0].c); }
+    }
+    return res;
+  }
+
+  function buildIndex(rows, map) {
+    const byCode = new Map();
+    const byArticle = new Map();
+    const items = [];
+    for (let r = map.headerRows || 0; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const article = cellText(row[map.article]);
+      // rânduri fără cod valid (titluri, totaluri) nu sunt produse
+      if (!/^\d{8,14}$/.test(cellText(row[map.barcode]).replace(/\s/g, ''))) continue;
+      const code = normalizeCode(row[map.barcode]);
+      const size = cellText(row[map.size]);
+      let qty = map.qty === null || map.qty === undefined ? 1 : parseInt(cellText(row[map.qty]), 10);
+      if (!(qty >= 0)) qty = 1;
+      const key = code || normalizeArticle(article) + '|' + size;
+      const existing = byCode.get(key);
+      if (existing) { existing.qty += qty; continue; }
+      const item = {
+        article,
+        articleKey: normalizeArticle(article),
+        name: map.name === null || map.name === undefined ? '' : cellText(row[map.name]),
+        size,
+        code,
+        qty,
+      };
+      byCode.set(key, item);
+      items.push(item);
+      if (!byArticle.has(item.articleKey)) byArticle.set(item.articleKey, []);
+      byArticle.get(item.articleKey).push(item);
+    }
+    const byOcr = new Map();
+    for (const key of byArticle.keys()) {
+      const k = ocrKey(key);
+      byOcr.set(k, byOcr.has(k) && byOcr.get(k) !== key ? null : key);
+    }
+    return { byCode, byArticle, byOcr, items };
+  }
+
+  function lookupCode(index, raw) {
+    const d = cellText(raw).replace(/\D/g, '');
+    const tries = [normalizeCode(d)];
+    // prefix doar pentru coduri lungi de tip EA7 (EAN + sufix intern)
+    if (d.length >= 20) tries.push(normalizeCode(d.slice(0, 13)), normalizeCode(d.slice(0, 12)));
+    for (const t of tries) {
+      if (t && index.byCode.has(t)) return index.byCode.get(t);
+    }
+    return null;
+  }
+
+  function checkDigitOk(code) {
+    if (![8, 12, 13, 14].includes(code.length)) return true;
+    let sum = 0;
+    for (let i = code.length - 2, w = 3; i >= 0; i--, w = 4 - w) sum += (+code[i]) * w;
+    return (10 - (sum % 10)) % 10 === +code[code.length - 1];
+  }
+
+  function invalidCodes(index) {
+    // codurile salvate ca 8.05087E+12 își pierd cifrele și au cifra de control greșită
+    return index.items.filter(it => {
+      const c = it.code.length === 11 ? '0' + it.code : it.code;
+      return !checkDigitOk(c) && !checkDigitOk(c.padStart(13, '0'));
+    });
+  }
+
+  function matchArticleText(index, tokens) {
+    for (let i = 0; i < tokens.length; i++) {
+      for (let len = 3; len >= 1; len--) {
+        if (i + len > tokens.length) continue;
+        const key = normalizeArticle(tokens.slice(i, i + len).join(''));
+        if (key.length >= 5 && index.byArticle.has(key)) return key;
+        const fuzzy = key.length >= 6 && index.byOcr ? index.byOcr.get(ocrKey(key)) : null;
+        if (fuzzy) return fuzzy;
+      }
+    }
+    return null;
+  }
+
+  function report(index, found) {
+    const count = code => (found instanceof Map ? found.get(code) || 0 : found.has(code) ? 1 : 0);
+    const out = [];
+    for (const [articleKey, list] of index.byArticle) {
+      const sizes = list.map(it => ({ size: it.size, code: it.code, expected: it.qty, found: Math.min(count(it.code), it.qty) }));
+      out.push({
+        articleKey,
+        article: list[0].article,
+        name: list[0].name,
+        sizes,
+        expected: sizes.reduce((s, x) => s + x.expected, 0),
+        found: sizes.reduce((s, x) => s + x.found, 0),
+      });
+    }
+    return out;
+  }
+
+  function boxGap(a, b) {
+    const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
+    const dy = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
+    return Math.hypot(dx, dy);
+  }
+
+  function union(a, b) {
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+    return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+  }
+
+  function dedupeDetections(dets, index) {
+    const out = [];
+    for (const d of dets) {
+      const item = lookupCode(index, d.code);
+      const key = item ? item.code : normalizeCode(String(d.code).replace(/\D/g, '').slice(0, 13));
+      const near = out.find(o => o.key === key &&
+        boxGap(o.box, d.box) < 0.5 * Math.max(o.box.w, o.box.h, d.box.w, d.box.h));
+      if (near) { near.box = union(near.box, d.box); continue; }
+      out.push({ key, code: d.code, item, box: Object.assign({}, d.box), status: item ? 'ok' : 'unknown' });
+    }
+    return out.map(({ key, ...rest }) => rest);
+  }
+
+  return { invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
+});
+</script>
+<script>/* Interfața aplicației. Depinde de Core (core.js), XLSX (SheetJS), ZXingWASM, Tesseract (încărcat la cerere). */
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const state = { rows: null, map: null, index: null, photos: [], found: new Map(), target: null };
+  window.__state = state;
+
+  /* ---------- utilitare ---------- */
+  let toastTimer = null;
+  function toast(msg, ms) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add('hidden'), ms || 2500);
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  /* ---------- salvare locală (IndexedDB) ---------- */
+  const DB_NAME = 'sortare-v1';
+  let saveOk = true;
+  function idb() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  async function idbPut(key, val) {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(val, key);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+  async function idbDel(key) {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').delete(key);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+  async function idbClear() {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').clear();
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+  function savePhotoBlob(p) { if (saveOk) idbPut('photo:' + p.id, p.blob).catch(() => {}); }
+  function deletePhotoBlob(p) { idbDel('photo:' + p.id).catch(() => {}); }
+  async function idbGet(key) {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const r = db.transaction('kv').objectStore('kv').get(key);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  let saveTimer = null;
+  function saveState() {
+    if (!saveOk) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        await idbPut('state', {
+          rows: state.rows,
+          map: state.map,
+          photos: state.photos.map(p => ({ id: p.id, w: p.w, h: p.h, dets: p.dets, createdAt: p.createdAt })),
+          found: [...state.found],
+          target: state.target,
+        });
+      } catch (e) {
+        saveOk = false;
+        toast('Progresul nu se salvează în acest browser', 4000);
+      }
+    }, 300);
+  }
+  async function loadState() {
+    try {
+      const s = await idbGet('state');
+      if (!s) return;
+      if (s.rows && s.map) applyDocument(s.rows, s.map, true);
+      state.found = new Map(s.found || []);
+      const photos = [];
+      for (const meta of s.photos || []) {
+        const blob = await idbGet('photo:' + meta.id);
+        if (blob) photos.push(Object.assign({}, meta, { blob }));
+      }
+      state.photos = photos;
+      state.photos.forEach(p => addPhotoCard(p));
+      if (s.target && state.index && state.index.byArticle.has(s.target)) setTarget(s.target);
+      if (state.index) showTab('photo');
+    } catch (e) {
+      saveOk = false;
+      toast('Progresul nu se salvează în acest browser', 4000);
+    }
+  }
+  async function clearAll() {
+    try { await idbClear(); } catch (e) { /* ignorat */ }
+    location.reload();
+  }
+
+  /* ---------- tab-uri ---------- */
+  const tabHooks = {};
+  function showTab(name) {
+    document.querySelectorAll('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    $('searchBar').classList.toggle('hidden', !(state.index && (name === 'photo' || name === 'live')));
+    Object.keys(tabHooks).forEach(k => tabHooks[k](name));
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  /* ---------- document ---------- */
+  const ROLES = [['', '—'], ['article', 'Articol'], ['name', 'Denumire'], ['size', 'Mărime'], ['barcode', 'Barcode'], ['qty', 'Cantitate']];
+  let pendingRows = null;
+
+  function readSheet(buf) {
+    const wb = XLSX.read(buf, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    // raw:true ca barcode-urile numerice să nu devină „8.05087E+12"
+    return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' })
+      .filter(r => r.some(c => Core.cellText(c) !== ''));
+  }
+
+  $('docFile').addEventListener('change', async ev => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    $('docError').classList.add('hidden');
+    try {
+      const rows = readSheet(new Uint8Array(await f.arrayBuffer()));
+      if (!rows.length) throw new Error('Fișierul e gol');
+      pendingRows = rows;
+      renderMapping(rows, Core.guessColumns(rows));
+    } catch (e) {
+      $('docError').textContent = 'Nu am putut citi fișierul: ' + e.message;
+      $('docError').classList.remove('hidden');
+    }
+    ev.target.value = '';
+  });
+
+  function renderMapping(rows, g) {
+    const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+    const roleOf = c => (['article', 'name', 'size', 'barcode', 'qty'].find(k => g[k] === c) || '');
+    let html = '<tr>';
+    for (let c = 0; c < width; c++) {
+      html += '<th><select data-col="' + c + '">' + ROLES.map(([v, l]) => '<option value="' + v + '"' + (roleOf(c) === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></th>';
+    }
+    html += '</tr>';
+    rows.slice(0, 8).forEach(r => {
+      html += '<tr>' + [...Array(width).keys()].map(c => '<td>' + esc(Core.cellText(r[c])).slice(0, 40) + '</td>').join('') + '</tr>';
+    });
+    $('preview').innerHTML = html;
+    $('hasHeader').checked = g.headerRows === 1;
+    $('mapBox').classList.remove('hidden');
+    $('docSummary').classList.add('hidden');
+  }
+
+  $('mapOk').addEventListener('click', () => {
+    const map = { article: -1, name: null, size: -1, barcode: -1, qty: null, headerRows: $('hasHeader').checked ? 1 : 0 };
+    document.querySelectorAll('#preview select').forEach(s => { if (s.value) map[s.value] = +s.dataset.col; });
+    if (map.barcode < 0 || map.article < 0) {
+      $('docError').textContent = 'Alege cel puțin coloanele Articol și Barcode.';
+      $('docError').classList.remove('hidden');
+      return;
+    }
+    $('docError').classList.add('hidden');
+    applyDocument(pendingRows, map, false);
+    saveState();
+  });
+
+  function applyDocument(rows, map, restored) {
+    if (!restored) {
+      // document nou = sortare nouă: progresul vechi nu se amestecă
+      state.found = new Map();
+      state.target = null;
+      $('q').value = '';
+      state.photos.forEach(p => { deletePhotoBlob(p); releasePhoto(p); });
+      state.photos = [];
+      $('photoList').innerHTML = '';
+      $('photoStatus').textContent = '';
+    }
+    state.rows = rows;
+    state.map = map;
+    state.index = Core.buildIndex(rows, map);
+    const items = state.index.items;
+    const pairs = items.reduce((s, i) => s + i.qty, 0);
+    $('mapBox').classList.add('hidden');
+    $('docSummary').innerHTML = '<b>' + state.index.byArticle.size + ' articole</b>, ' + items.length + ' mărimi, ' + pairs + ' bucăți în total.' +
+      '<br><span class="hint">Mergi la „Poze" sau „Live" și caută un articol.</span>';
+    const bad = Core.invalidCodes(state.index);
+    if (bad.length) {
+      $('docSummary').innerHTML += '<div class="error">⚠ ' + bad.length + ' coduri de bare par trunchiate (ex. ' + esc(bad[0].code) +
+        '). Probabil fișierul a fost salvat cu codurile ca 8.05E+12. Salvează din Excel cu coloana Barcode formatată ca Text și încarcă din nou.</div>';
+    }
+    $('docSummary').classList.remove('hidden');
+    $('docBadge').textContent = state.index.byArticle.size + ' articole';
+    $('docBadge').classList.add('ok');
+    $('articles').innerHTML = [...state.index.byArticle.values()].map(l => '<option value="' + esc(l[0].article) + '">' + esc(l[0].name) + '</option>').join('');
+    if (!restored) toast('Document încărcat');
+    refreshAll();
+  }
+
+  /* ---------- articol căutat ---------- */
+  function setTarget(key) {
+    state.target = key || null;
+    if (key && state.index.byArticle.has(key)) $('q').value = state.index.byArticle.get(key)[0].article;
+    renderTargetInfo();
+    refreshAll();
+    saveState();
+  }
+  $('q').addEventListener('input', () => {
+    const key = Core.normalizeArticle($('q').value);
+    if (state.index && state.index.byArticle.has(key)) setTarget(key);
+    else if (!key) setTarget(null);
+    else { state.target = null; renderTargetInfo('Nu există în document'); refreshAll(); }
+  });
+  $('qClear').addEventListener('click', () => { $('q').value = ''; setTarget(null); });
+
+  function seenCounts() {
+    const seen = new Map();
+    state.photos.forEach(p => {
+      const local = new Map();
+      (p.dets || []).forEach(d => { if (d.item) local.set(d.item.code, (local.get(d.item.code) || 0) + 1); });
+      local.forEach((n, code) => seen.set(code, Math.max(seen.get(code) || 0, n)));
+    });
+    return seen;
+  }
+
+  function renderTargetInfo(msg) {
+    const box = $('targetInfo');
+    if (!state.target) { box.innerHTML = msg ? esc(msg) : 'Alege un articol sau atinge o cutie pe poză.'; return; }
+    const list = state.index.byArticle.get(state.target);
+    const seen = seenCounts();
+    const total = list.reduce((s, i) => s + i.qty, 0);
+    const taken = list.reduce((s, i) => s + Math.min(state.found.get(i.code) || 0, i.qty), 0);
+    box.innerHTML = '<b>' + esc(list[0].article) + '</b> ' + esc(list[0].name) + '<br>Luate: <b>' + taken + ' / ' + total + '</b>' +
+      '<div class="sizes">' + list.map(i => {
+        const t = state.found.get(i.code) || 0;
+        const cls = t >= i.qty ? 'taken' : (seen.get(i.code) ? 'seen' : '');
+        return '<span class="chip ' + cls + '">' + esc(i.size || '?') + (i.qty > 1 ? ' ×' + i.qty : '') + '</span>';
+      }).join('') + '</div>';
+  }
+
+  /* ---------- reîmprospătare (completată de modulele poze/live/raport) ---------- */
+  const refreshers = [];
+  function refreshAll() { refreshers.forEach(fn => fn()); }
+
+  /* ---------- citire coduri de bare ---------- */
+  const FORMATS = ['EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128'];
+  const MAX_SIDE = 4096;
+  ZXingWASM.prepareZXingModule({
+    overrides: {
+      locateFile: (path, prefix) => (path.endsWith('.wasm') ? 'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/reader/' + path : prefix + path),
+    },
+  });
+
+  function toBox(pos, sx, sy, ox, oy) {
+    const pts = [pos.topLeft, pos.topRight, pos.bottomRight, pos.bottomLeft];
+    const xs = pts.map(p => p.x / sx + ox), ys = pts.map(p => p.y / sy + oy);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    let w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+    // codurile liniare dau uneori doar o linie: îngroașă cutia ca să se vadă și să se poată atinge
+    const minT = Math.max(w, h) * 0.35;
+    const bx = w < minT ? x - (minT - w) / 2 : x, by = h < minT ? y - (minT - h) / 2 : y;
+    return { x: bx, y: by, w: Math.max(w, minT), h: Math.max(h, minT) };
+  }
+
+  async function decodeImage(bmp, onProgress) {
+    const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const W = Math.round(bmp.width * scale), H = Math.round(bmp.height * scale);
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0, W, H);
+    const opts = { formats: FORMATS, tryHarder: true, tryRotate: true, tryDownscale: true, maxNumberOfSymbols: 255 };
+    const raw = [];
+    const push = (res, sx, sy, ox, oy) => res.forEach(r => {
+      if (r.isValid !== false && r.text) raw.push({ code: r.text, box: toBox(r.position, sx * scale, sy * scale, ox / scale, oy / scale) });
+    });
+    push(await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, W, H), opts), 1, 1, 0, 0);
+    // bucăți suprapuse, mărite când poza e mică: prind etichetele mici
+    const up = Math.max(W, H) < 2500 ? 2 : 1;
+    const T = 1200, STEP = 900;
+    const tiles = [];
+    for (let y = 0; y < H; y += STEP) for (let x = 0; x < W; x += STEP) tiles.push([x, y]);
+    const tc = document.createElement('canvas');
+    const tctx = tc.getContext('2d', { willReadFrequently: true });
+    for (let i = 0; i < tiles.length; i++) {
+      const [x, y] = tiles[i];
+      const tw = Math.min(T, W - x), th = Math.min(T, H - y);
+      if (tw < 150 || th < 150) continue;
+      tc.width = tw * up; tc.height = th * up;
+      tctx.imageSmoothingQuality = 'high';
+      tctx.drawImage(cv, x, y, tw, th, 0, 0, tw * up, th * up);
+      push(await ZXingWASM.readBarcodes(tctx.getImageData(0, 0, tc.width, tc.height), opts), up, up, x, y);
+      if (onProgress) onProgress((i + 1) / tiles.length);
+    }
+    return raw;
+  }
+
+  function resolveDets(p) {
+    if (!state.index) return;
+    (p.dets || []).forEach(d => {
+      if (d.status === 'text') return;
+      d.item = d.code ? Core.lookupCode(state.index, d.code) : null;
+      d.status = d.item ? 'ok' : 'unknown';
+    });
+  }
+
+  /* ---------- modul poze ---------- */
+  let photoSeq = 0;
+  // p.w/p.h = mărimea pozei de lucru (max 4096 px); poza originală nu se ține decodată în memorie
+  async function ensureSize(p) {
+    if (p.w && p.h) return;
+    const full = await createImageBitmap(p.blob, { imageOrientation: 'from-image' });
+    const k = Math.min(1, MAX_SIDE / Math.max(full.width, full.height));
+    p.w = Math.round(full.width * k); p.h = Math.round(full.height * k);
+    full.close();
+  }
+  async function getWorkBitmap(p) {
+    await ensureSize(p);
+    return createImageBitmap(p.blob, { imageOrientation: 'from-image', resizeWidth: p.w, resizeHeight: p.h, resizeQuality: 'high' });
+  }
+  async function getDisplayBitmap(p) {
+    await ensureSize(p);
+    if (!p._disp) {
+      const k = Math.min(1, 1600 / Math.max(p.w, p.h));
+      p._disp = await createImageBitmap(p.blob, { imageOrientation: 'from-image', resizeWidth: Math.round(p.w * k), resizeHeight: Math.round(p.h * k), resizeQuality: 'high' });
+    }
+    return p._disp;
+  }
+  function releasePhoto(p) { if (p._disp) { p._disp.close(); p._disp = null; } }
+
+  async function onPhotos(files) {
+    if (!state.index) { toast('Încarcă întâi documentul'); showTab('doc'); return; }
+    for (const f of files) {
+      const p = { id: Date.now() + '-' + (photoSeq++), blob: f, dets: [], createdAt: Date.now() };
+      let bmp;
+      try { bmp = await getWorkBitmap(p); } catch (e) { toast('Nu pot deschide poza'); continue; }
+      savePhotoBlob(p);
+      state.photos.unshift(p);
+      addPhotoCard(p, true);
+      $('photoStatus').textContent = 'Citesc codurile…';
+      try {
+        const raw = await decodeImage(bmp, f2 => { $('photoStatus').textContent = 'Citesc codurile… ' + Math.round(f2 * 100) + '%'; });
+        p.dets = Core.dedupeDetections(raw, state.index);
+      } catch (e) {
+        $('photoStatus').textContent = 'Eroare la citire: ' + e.message;
+        continue;
+      } finally {
+        bmp.close();
+      }
+      const ok = p.dets.filter(d => d.status === 'ok').length;
+      const unk = p.dets.length - ok;
+      $('photoStatus').textContent = 'Gata: ' + ok + ' cutii recunoscute' + (unk ? ', ' + unk + ' coduri care nu sunt în document' : '') + '.';
+      drawPhoto(p);
+      renderTargetInfo();
+      saveState();
+    }
+  }
+  $('photoCam').addEventListener('change', e => { onPhotos([...e.target.files]); e.target.value = ''; });
+  $('photoGal').addEventListener('change', e => { onPhotos([...e.target.files]); e.target.value = ''; });
+
+  function addPhotoCard(p, first) {
+    const card = document.createElement('div');
+    card.className = 'photo';
+    card.id = 'ph-' + p.id;
+    card.innerHTML = '<div class="photo-head"><span class="ph-info">…</span><span>' +
+      '<button class="btn small ph-text">Citește textul</button> <button class="btn small danger ph-del">🗑</button></span></div><canvas></canvas>';
+    const list = $('photoList');
+    if (first) list.prepend(card); else list.append(card);
+    card.querySelector('.ph-del').addEventListener('click', () => {
+      (p.dets || []).forEach(d => { if (d.taken) untake(d); });
+      state.photos = state.photos.filter(x => x !== p);
+      deletePhotoBlob(p);
+      releasePhoto(p);
+      card.remove();
+      renderTargetInfo();
+      saveState();
+    });
+    card.querySelector('.ph-text').addEventListener('click', () => readText(p, card.querySelector('.ph-text')));
+    card.querySelector('canvas').addEventListener('click', ev => onPhotoTap(p, ev));
+    drawPhoto(p);
+  }
+
+  function take(d) { d.taken = true; state.found.set(d.item.code, (state.found.get(d.item.code) || 0) + 1); }
+  function untake(d) {
+    d.taken = false;
+    if (!d.item) return;
+    const n = (state.found.get(d.item.code) || 0) - 1;
+    if (n > 0) state.found.set(d.item.code, n); else state.found.delete(d.item.code);
+  }
+
+  // cutiile modelului ales au prioritate, apoi cele cunoscute, apoi codurile necunoscute
+  function tapRank(d) {
+    if ((d.item && d.item.articleKey === state.target) || (d.status === 'text' && d.articleKey === state.target)) return 0;
+    return d.status === 'unknown' ? 2 : 1;
+  }
+
+  function onPhotoTap(p, ev) {
+    const cv = ev.currentTarget;
+    const r = cv.getBoundingClientRect();
+    const x = (ev.clientX - r.left) / r.width * p.w, y = (ev.clientY - r.top) / r.height * p.h;
+    const pad = p.w * 0.02;
+    const hit = (p.dets || []).filter(d => x >= d.box.x - pad && x <= d.box.x + d.box.w + pad && y >= d.box.y - pad && y <= d.box.y + d.box.h + pad)
+      .sort((a, b) => tapRank(a) - tapRank(b) || a.box.w * a.box.h - b.box.w * b.box.h)[0];
+    if (!hit) return;
+    const key = hit.item ? hit.item.articleKey : hit.articleKey;
+    if (hit.status === 'unknown') { toast('Cod ' + hit.code + ' — nu este în document'); return; }
+    if (key !== state.target) { setTarget(key); toast('Model ales: ' + state.index.byArticle.get(key)[0].article); return; }
+    if (hit.status === 'text') { toast('Mărime necunoscută — scanează codul cutiei'); return; }
+    if (hit.taken) untake(hit); else take(hit);
+    renderTargetInfo();
+    refreshAll();
+    saveState();
+  }
+
+  async function drawPhoto(p) {
+    const card = $('ph-' + p.id);
+    if (!card) return;
+    resolveDets(p);
+    const bmp = await getDisplayBitmap(p);
+    const cv = card.querySelector('canvas');
+    const k = Math.min(1, 1600 / Math.max(p.w, p.h));
+    cv.width = Math.round(p.w * k); cv.height = Math.round(p.h * k);
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const dets = p.dets || [];
+    const lw = Math.max(2, cv.width / 300);
+    const order = d => (d.item && d.item.articleKey === state.target) || d.articleKey === state.target ? 1 : 0;
+    dets.slice().sort((a, b) => order(a) - order(b)).forEach(d => {
+      const b = { x: d.box.x * k, y: d.box.y * k, w: d.box.w * k, h: d.box.h * k };
+      const isT = order(d) === 1;
+      ctx.setLineDash([]);
+      if (isT) {
+        ctx.fillStyle = d.taken ? 'rgba(20,164,77,0.55)' : 'rgba(20,164,77,0.28)';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = '#14a44d'; ctx.lineWidth = lw * 2.2;
+        if (d.status === 'text') ctx.setLineDash([lw * 4, lw * 3]);
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        const label = (d.status === 'text' ? '?' : (d.item.size || '?')) + (d.taken ? ' ✓' : '');
+        const fs = Math.max(16, cv.width / 22);
+        ctx.font = 'bold ' + fs + 'px sans-serif';
+        const tw = ctx.measureText(label).width + fs * 0.6;
+        const ly = Math.max(0, b.y - fs * 1.3);
+        ctx.fillStyle = '#14a44d'; ctx.fillRect(b.x, ly, tw, fs * 1.3);
+        ctx.fillStyle = '#fff'; ctx.fillText(label, b.x + fs * 0.3, ly + fs * 1.0);
+      } else if (d.status === 'unknown') {
+        ctx.strokeStyle = '#f08c00'; ctx.lineWidth = lw; ctx.setLineDash([lw * 3, lw * 2]);
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+      } else {
+        ctx.strokeStyle = d.taken ? '#14a44d' : 'rgba(255,255,255,0.9)'; ctx.lineWidth = lw * 1.5;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = lw * 0.6;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+      }
+    });
+    const ok = dets.filter(d => d.status === 'ok').length;
+    const tgt = dets.filter(d => order(d) === 1).length;
+    card.querySelector('.ph-info').textContent = ok + ' cutii citite' + (state.target ? ' · ' + tgt + ' din modelul ales' : '');
+  }
+  refreshers.push(() => state.photos.forEach(drawPhoto));
+
+  /* ---------- stratul 2: text articol (OCR) ---------- */
+  let ocrWorker = null;
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = () => rej(new Error('nu s-a putut încărca ' + src));
+      document.head.appendChild(s);
+    });
+  }
+  function withTimeout(promise, ms) {
+    return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('durează prea mult (verifică internetul)')), ms))]);
+  }
+  async function getOcr() {
+    if (ocrWorker) return ocrWorker;
+    if (!window.Tesseract) await withTimeout(loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js'), 30000);
+    const pending = Tesseract.createWorker('eng');
+    try {
+      ocrWorker = await withTimeout(pending, window.__ocrTimeoutMs || 60000);
+    } catch (e) {
+      pending.then(w => w.terminate()).catch(() => {});
+      throw e;
+    }
+    return ocrWorker;
+  }
+
+  function nearBox(a, b) {
+    const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
+    const dy = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
+    return Math.hypot(dx, dy) < 0.6 * Math.max(a.w, a.h, b.w, b.h);
+  }
+
+  // zone deschise la culoare, dreptunghiulare = etichete
+  function findLabels(bmp) {
+    const S = 600 / Math.max(bmp.width, bmp.height);
+    const W = Math.round(bmp.width * S), H = Math.round(bmp.height * S);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(bmp, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data;
+    const m = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      m[i] = mx > 170 && mx - mn < 45 ? 1 : 0;
+    }
+    const seen = new Uint8Array(W * H);
+    const out = [];
+    for (let i = 0; i < W * H; i++) {
+      if (!m[i] || seen[i]) continue;
+      const q = [i];
+      seen[i] = 1;
+      let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+      while (q.length) {
+        const j = q.pop();
+        n++;
+        const px = j % W, py = (j / W) | 0;
+        if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+        if (px > 0 && m[j - 1] && !seen[j - 1]) { seen[j - 1] = 1; q.push(j - 1); }
+        if (px < W - 1 && m[j + 1] && !seen[j + 1]) { seen[j + 1] = 1; q.push(j + 1); }
+        if (py > 0 && m[j - W] && !seen[j - W]) { seen[j - W] = 1; q.push(j - W); }
+        if (py < H - 1 && m[j + W] && !seen[j + W]) { seen[j + W] = 1; q.push(j + W); }
+      }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, ar = bw / bh;
+      if (bw * bh > W * H * 0.002 && bw * bh < W * H * 0.15 && n / (bw * bh) > 0.45 && ((ar > 1.2 && ar < 4.5) || (ar > 0.22 && ar < 0.8))) {
+        out.push({ x: x0 / S, y: y0 / S, w: bw / S, h: bh / S });
+      }
+    }
+    return out;
+  }
+
+  async function ocrLabel(worker, bmp, b, angle) {
+    const k = 1400 / Math.max(b.w, b.h);
+    const turned = angle !== 0;
+    const cv = document.createElement('canvas');
+    cv.width = Math.round((turned ? b.h : b.w) * k);
+    cv.height = Math.round((turned ? b.w : b.h) * k);
+    const cx = cv.getContext('2d');
+    cx.filter = 'grayscale(1) contrast(1.4)';
+    cx.translate(cv.width / 2, cv.height / 2);
+    cx.rotate(angle);
+    cx.drawImage(bmp, b.x, b.y, b.w, b.h, -b.w * k / 2, -b.h * k / 2, b.w * k, b.h * k);
+    const { data } = await worker.recognize(cv);
+    const toks = (data.text || '').split(/\s+/).filter(Boolean);
+    for (let i = 0; i < toks.length; i++) {
+      const key = Core.matchArticleText(state.index, toks.slice(i, i + 3));
+      if (key) return key;
+    }
+    return null;
+  }
+
+  async function readText(p, btn) {
+    if (!state.index) return;
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = 'Citesc textul…';
+    let bmp = null;
+    try {
+      const worker = await getOcr();
+      await worker.setParameters({ tessedit_pageseg_mode: '6' });
+      bmp = await getWorkBitmap(p);
+      const labels = findLabels(bmp);
+      p.dets = (p.dets || []).filter(d => d.status !== 'text');
+      let added = 0;
+      for (let i = 0; i < labels.length; i++) {
+        const b = labels[i];
+        btn.textContent = 'Citesc textul… ' + (i + 1) + '/' + labels.length;
+        // deja recunoscută după cod?
+        if (p.dets.some(d => d.status === 'ok' && nearBox(d.box, b))) continue;
+        const angles = b.w >= b.h ? [0] : [Math.PI / 2, -Math.PI / 2];
+        let key = null;
+        for (const a of angles) { key = await withTimeout(ocrLabel(worker, bmp, b, a), 30000); if (key) break; }
+        if (!key) continue;
+        p.dets.push({ code: null, item: null, articleKey: key, box: b, status: 'text' });
+        added++;
+      }
+      toast(added ? 'Text: ' + added + ' etichete în plus (fără mărime)' : 'Nu am găsit articole noi în text');
+      drawPhoto(p);
+      saveState();
+    } catch (e) {
+      toast('Eroare la citirea textului: ' + e.message, 4000);
+    } finally {
+      if (bmp) bmp.close();
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+
+  /* ---------- modul live ---------- */
+  const live = { stream: null, timer: null, dets: [], seenAt: new Map(), detector: null, busy: false, recent: new Map() };
+
+  async function getDetector() {
+    if (live.detector !== null) return live.detector;
+    live.detector = false;
+    try {
+      if ('BarcodeDetector' in window) {
+        const fm = await BarcodeDetector.getSupportedFormats();
+        if (fm.includes('ean_13') && fm.includes('code_128')) live.detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'].filter(f => fm.includes(f)) });
+      }
+    } catch (e) { live.detector = false; }
+    return live.detector;
+  }
+
+  const frameCv = document.createElement('canvas');
+  async function detectFrame(video) {
+    const det = await getDetector();
+    if (det) {
+      const res = await det.detect(video);
+      return res.map(r => ({ code: r.rawValue, box: { x: r.boundingBox.x, y: r.boundingBox.y, w: r.boundingBox.width, h: r.boundingBox.height } }));
+    }
+    const W = video.videoWidth, H = video.videoHeight;
+    frameCv.width = W; frameCv.height = H;
+    const ctx = frameCv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(video, 0, 0, W, H);
+    const res = await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, W, H), { formats: FORMATS, tryHarder: true, maxNumberOfSymbols: 50 });
+    return res.filter(r => r.isValid !== false && r.text).map(r => ({ code: r.text, box: toBox(r.position, 1, 1, 0, 0) }));
+  }
+
+  async function liveTick() {
+    const v = $('video');
+    if (!live.stream || live.busy || !v.videoWidth) return;
+    live.busy = true;
+    try {
+      const now = Date.now();
+      const fresh = Core.dedupeDetections(await detectFrame(v), state.index);
+      // păstrăm puțin detecțiile ca să nu clipească
+      fresh.forEach(d => { d.t = now; });
+      const keep = live.dets.filter(o => now - o.t < 700 && !fresh.some(f => f.code === o.code));
+      live.dets = fresh.concat(keep);
+      fresh.forEach(d => live.seenAt.set(d.code, now));
+      drawLive();
+    } catch (e) {
+      $('liveStatus').textContent = 'Eroare la citire: ' + e.message;
+    } finally {
+      live.busy = false;
+    }
+  }
+
+  function drawLive() {
+    const v = $('video'), cv = $('liveCanvas');
+    cv.width = v.videoWidth; cv.height = v.videoHeight;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const lw = Math.max(3, cv.width / 250);
+    live.dets.forEach(d => {
+      const b = d.box;
+      const isT = d.item && d.item.articleKey === state.target;
+      ctx.setLineDash(d.status === 'unknown' ? [lw * 3, lw * 2] : []);
+      if (isT) {
+        const taken = live.recent.has(d.item.code);
+        ctx.fillStyle = taken ? 'rgba(20,164,77,0.6)' : 'rgba(20,164,77,0.3)';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = '#14a44d'; ctx.lineWidth = lw * 2;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        const fs = Math.max(18, cv.width / 18);
+        const label = (d.item.size || '?') + (taken ? ' ✓' : '');
+        ctx.font = 'bold ' + fs + 'px sans-serif';
+        const tw = ctx.measureText(label).width + fs * 0.6;
+        const ly = Math.max(0, b.y - fs * 1.3);
+        ctx.fillStyle = '#14a44d'; ctx.fillRect(b.x, ly, tw, fs * 1.3);
+        ctx.fillStyle = '#fff'; ctx.fillText(label, b.x + fs * 0.3, ly + fs);
+      } else {
+        ctx.strokeStyle = d.status === 'unknown' ? '#f08c00' : 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = lw;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+      }
+    });
+    const ok = live.dets.filter(d => d.status === 'ok').length;
+    const tg = live.dets.filter(d => d.item && d.item.articleKey === state.target).length;
+    $('liveStatus').textContent = 'În cadru: ' + ok + ' cutii' + (state.target ? ', ' + tg + ' din modelul ales' : '') + (live.detector ? '' : ' · citire software');
+  }
+
+  async function liveStart() {
+    if (!state.index) { toast('Încarcă întâi documentul'); showTab('doc'); return; }
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('fără acces la cameră'), { name: 'NotAllowedError' });
+      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    } catch (e) {
+      live.stream = null;
+      const framed = window.top !== window;
+      $('liveStatus').textContent = framed
+        ? 'Camera live nu este permisă în pagina Claude. Folosește „Poze" → „Fă poză", sau varianta separată a aplicației.'
+        : e && e.name === 'NotAllowedError'
+          ? 'Nu am acces la cameră. Permite camera în setările browserului sau folosește modul Poză.'
+          : 'Camera nu pornește (' + (e && e.message || e) + '). Folosește modul Poză.';
+      return;
+    }
+    const v = $('video');
+    v.srcObject = live.stream;
+    await v.play().catch(() => {});
+    $('liveStart').classList.add('hidden');
+    $('liveStop').classList.remove('hidden');
+    live.timer = setInterval(liveTick, 125);
+  }
+
+  function liveStop() {
+    clearInterval(live.timer);
+    live.timer = null;
+    if (live.stream) live.stream.getTracks().forEach(t => t.stop());
+    live.stream = null;
+    live.dets = [];
+    $('video').srcObject = null;
+    const cv = $('liveCanvas');
+    cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+    $('liveStart').classList.remove('hidden');
+    $('liveStop').classList.add('hidden');
+  }
+  $('liveStart').addEventListener('click', liveStart);
+  $('liveStop').addEventListener('click', liveStop);
+  tabHooks.live = name => { if (name !== 'live' && live.stream) liveStop(); };
+
+  $('liveCanvas').addEventListener('click', ev => {
+    const cv = ev.currentTarget, r = cv.getBoundingClientRect();
+    const x = (ev.clientX - r.left) / r.width * cv.width, y = (ev.clientY - r.top) / r.height * cv.height;
+    const pad = cv.width * 0.03;
+    const hit = live.dets.find(d => x >= d.box.x - pad && x <= d.box.x + d.box.w + pad && y >= d.box.y - pad && y <= d.box.y + d.box.h + pad);
+    if (!hit) return;
+    if (hit.status === 'unknown') { toast('Cod ' + hit.code + ' — nu este în document'); return; }
+    if (hit.item.articleKey !== state.target) { setTarget(hit.item.articleKey); toast('Model ales: ' + hit.item.article); return; }
+    const code = hit.item.code;
+    if (live.recent.has(code)) {
+      // a doua atingere în câteva secunde = anulare
+      clearTimeout(live.recent.get(code));
+      live.recent.delete(code);
+      const n = (state.found.get(code) || 0) - 1;
+      if (n > 0) state.found.set(code, n); else state.found.delete(code);
+      toast('Anulat: mărimea ' + hit.item.size);
+    } else {
+      state.found.set(code, (state.found.get(code) || 0) + 1);
+      live.recent.set(code, setTimeout(() => live.recent.delete(code), 4000));
+      toast('Luat: mărimea ' + hit.item.size + ' ✓ (atinge din nou ca să anulezi)');
+    }
+    renderTargetInfo();
+    refreshAll();
+    saveState();
+  });
+  refreshers.push(() => { if (live.stream) drawLive(); });
+  /* ---------- raport, export, ștergere ---------- */
+  let reportFilter = 'all';
+  function renderReport() {
+    if (!state.index) { $('reportTotals').textContent = 'Încarcă întâi documentul.'; $('reportList').innerHTML = ''; return; }
+    const seen = seenCounts();
+    const rep = Core.report(state.index, state.found);
+    const done = rep.filter(a => a.found >= a.expected).length;
+    const exp = rep.reduce((s, a) => s + a.expected, 0), got = rep.reduce((s, a) => s + a.found, 0);
+    $('reportTotals').innerHTML = 'Articole complete: <b>' + done + ' / ' + rep.length + '</b> · Bucăți luate: <b>' + got + ' / ' + exp + '</b>';
+    const list = rep.filter(a => reportFilter === 'all' || (reportFilter === 'done' ? a.found >= a.expected : a.found < a.expected));
+    $('reportList').innerHTML = list.map(a => {
+      const cls = a.found >= a.expected ? 'done' : (a.found ? 'inc' : '');
+      return '<div class="art ' + cls + '" data-key="' + esc(a.articleKey) + '"><div class="t"><span>' + esc(a.article) + '</span><span>' + a.found + ' / ' + a.expected + '</span></div>' +
+        '<div class="n">' + esc(a.name) + '</div><div class="sizes">' + a.sizes.map(s => {
+          const c = s.found >= s.expected ? 'taken' : (seen.get(s.code) ? 'seen' : 'miss');
+          return '<span class="chip ' + c + '">' + esc(s.size || '?') + (s.expected > 1 ? ' ' + s.found + '/' + s.expected : '') + '</span>';
+        }).join('') + '</div></div>';
+    }).join('') || '<p class="hint">Nimic de afișat.</p>';
+  }
+  document.querySelectorAll('.filter').forEach(b => b.addEventListener('click', () => {
+    reportFilter = b.dataset.f;
+    document.querySelectorAll('.filter').forEach(x => x.classList.toggle('active', x === b));
+    renderReport();
+  }));
+  $('reportList').addEventListener('click', ev => {
+    const el = ev.target.closest('.art');
+    if (!el) return;
+    setTarget(el.dataset.key);
+    showTab('photo');
+  });
+  tabHooks.report = name => { if (name === 'report') renderReport(); };
+  refreshers.push(() => { if (!$('tab-report').classList.contains('hidden')) renderReport(); });
+
+  function csvCell(v) { return '"' + String(v).replace(/"/g, '""') + '"'; }
+  $('exportCsv').addEventListener('click', () => {
+    if (!state.index) { toast('Nu e niciun document'); return; }
+    const seen = seenCounts();
+    const lines = [['Articol', 'Denumire', 'Mărime', 'Barcode', 'Așteptat', 'Luat', 'Văzut în poze'].map(csvCell).join(';')];
+    Core.report(state.index, state.found).forEach(a => a.sizes.forEach(s => {
+      // ="…" ca Excel să nu transforme codul în 8.05E+12
+      lines.push([csvCell(a.article), csvCell(a.name), csvCell(s.size), '="' + s.code + '"', s.expected, s.found, seen.get(s.code) || 0].join(';'));
+    }));
+    saveFile('sortare-' + localDate() + '.csv', '\ufeff' + lines.join('\r\n'));
+  });
+
+  function localDate() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  async function saveFile(filename, text) {
+    // în pagina Claude descărcările merg doar prin capabilitatea „downloads"
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads').catch(() => null) : null;
+    if (dl) {
+      try { await dl.save({ filename, data: text }); toast('Fișier salvat'); } catch (e) { toast('Descărcarea a fost anulată'); }
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  $('copyCsv').addEventListener('click', async () => {
+    if (!state.index) { toast('Nu e niciun document'); return; }
+    const rows = [['Articol', 'Mărime', 'Barcode', 'Așteptat', 'Luat'].join('\t')];
+    Core.report(state.index, state.found).forEach(a => a.sizes.forEach(z => rows.push([a.article, z.size, z.code, z.expected, z.found].join('\t'))));
+    try { await navigator.clipboard.writeText(rows.join('\n')); toast('Copiat — lipește în Excel'); } catch (e) { toast('Nu am putut copia'); }
+  });
+
+  $('resetAll').addEventListener('click', () => $('resetConfirm').classList.remove('hidden'));
+  $('resetNo').addEventListener('click', () => $('resetConfirm').classList.add('hidden'));
+  $('resetYes').addEventListener('click', clearAll);
+
+  window.addEventListener('load', () => { renderTargetInfo(); loadState(); });
+})();
+</script>
+</body>
+</html>
