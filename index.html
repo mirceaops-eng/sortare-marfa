@@ -63,6 +63,17 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 .tabs button{border:0;background:none;padding:8px 0 7px;font-size:18px;color:var(--g);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tabs button span{font-size:11px}
 .tabs button.active{color:var(--blue)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.seg button{border:0;background:none;padding:10px;font-size:14px;font-weight:600;color:var(--g)}
+.seg button.active{background:var(--ink);color:#fff}
+.lrow{display:grid;grid-template-columns:1fr auto;gap:6px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
+.lrow.new{border-color:var(--ok);box-shadow:0 0 0 2px #c9ecd6}
+.lrow.out{border-left:4px solid var(--warn)}
+.lrow input{width:100%;border:1px solid var(--line);border-radius:6px;padding:5px 6px;font-size:14px;font-weight:600}
+.lrow .f{display:grid;grid-template-columns:2fr 1fr;gap:6px}
+.lrow .m{font-size:12px;color:var(--g);margin-top:3px;word-break:break-all}
+.qty{display:flex;align-items:center;gap:6px;font-weight:700}
+.qty button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:#f4f6fa;font-size:18px;font-weight:700}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/iife/reader/index.js"></script>
@@ -155,6 +166,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   </section>
 
   <section id="tab-live" class="tab hidden">
+    <div class="seg">
+      <button id="modeFind" class="active">🔍 Caută model</button>
+      <button id="modeList">📝 Listă</button>
+    </div>
+    <p id="listHint" class="hint hidden">Ține camera la 30–50 cm de etichetă. Fiecare cutie nouă se adaugă cu un bip. Aceeași cutie se numără din nou doar după ce a ieșit din cadru, așa că mergi într-o singură direcție. Corectezi cu − / +.</p>
     <div class="live-wrap">
       <video id="video" playsinline muted></video>
       <canvas id="liveCanvas"></canvas>
@@ -164,6 +180,20 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       <button id="liveStop" class="btn hidden">■ Oprește</button>
     </div>
     <div id="liveStatus" class="status"></div>
+    <div id="listBox" class="hidden">
+      <div id="listTotals" class="summary"></div>
+      <div id="listRows"></div>
+      <div class="row">
+        <button id="listCsv" class="btn">⬇ Export CSV</button>
+        <button id="listCopy" class="btn">📋 Copiază pentru Excel</button>
+        <button id="listClear" class="btn danger">Golește lista</button>
+      </div>
+      <div id="listConfirm" class="confirm hidden">
+        <p>Ștergi toată lista?</p>
+        <button id="listClearYes" class="btn danger">Da, șterge</button>
+        <button id="listClearNo" class="btn">Nu</button>
+      </div>
+    </div>
   </section>
 
   <section id="tab-report" class="tab hidden">
@@ -410,6 +440,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   }
 
   function lookupCode(index, raw) {
+    if (!index) return null;
     const d = cellText(raw).replace(/\D/g, '');
     const tries = [normalizeCode(d)];
     // prefix doar pentru coduri lungi de tip EA7 (EAN + sufix intern)
@@ -485,7 +516,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     const out = [];
     for (const d of dets) {
       const item = lookupCode(index, d.code);
-      const key = item ? item.code : normalizeCode(String(d.code).replace(/\D/g, '').slice(0, 13));
+      const key = item ? item.code : canonicalCode(d.code);
       const near = out.find(o => o.key === key &&
         boxGap(o.box, d.box) < 0.5 * Math.max(o.box.w, o.box.h, d.box.w, d.box.h));
       if (near) { near.box = union(near.box, d.box); continue; }
@@ -494,14 +525,73 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     return out.map(({ key, ...rest }) => rest);
   }
 
-  return { canTake, SIZE_TABLES, convertSize, invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
+  // cod canonic: cifrele, fără zerouri în față; codurile lungi EA7 (EAN + sufix) -> primele 13 cifre
+  function canonicalCode(raw) {
+    const d = cellText(raw).replace(/\D/g, '');
+    if (d.length >= 20 && checkDigitOk(d.slice(0, 13))) return normalizeCode(d.slice(0, 13));
+    return normalizeCode(d);
+  }
+
+  // listă cutie cu cutie: un cod se adaugă după 2 cadre la rând; se numără din nou doar după ce a lipsit din cadru > gap ms.
+  // counts: Map cod -> câte cutii cu acel cod sunt în cadru acum
+  function trackList(tr, counts, now, gap) {
+    gap = gap || 1500;
+    const adds = [];
+    for (const [code, c] of counts) {
+      const p = tr.present.get(code);
+      if (p && now - p.last <= gap) {
+        if (c > p.n) { adds.push({ code, n: c - p.n }); p.n = c; }
+        p.last = now;
+        continue;
+      }
+      let pend = tr.pending.get(code);
+      if (!pend || now - pend.last > 600) pend = { hits: 0, last: now };
+      pend.hits++;
+      pend.last = now;
+      tr.pending.set(code, pend);
+      if (pend.hits >= 2) {
+        tr.pending.delete(code);
+        tr.present.set(code, { last: now, n: c });
+        adds.push({ code, n: c });
+      }
+    }
+    return adds;
+  }
+
+  // textul de pe etichetă -> articol și mărime (fără document)
+  function parseLabelText(text) {
+    const t = String(text || '').toUpperCase().replace(/[|]/g, ' ');
+    let size = '';
+    const eu = t.match(/\b(?:EUR?|FR|EU\/FR|F)\s*[:.]?\s*(\d{2}(?:[.,]5)?(?:\s?[12]\/3|\s?1\/2)?)(?!\d)/);
+    const uk = t.match(/\bUK\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
+    const us = t.match(/\bUS\s*M?\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
+    if (eu) size = convertSize(eu[1].replace(/\s+/g, ' '), 'eu');
+    else if (uk) size = 'UK ' + uk[1].replace(',', '.');
+    else if (us) size = 'US ' + us[1].replace(',', '.');
+    const toks = t.split(/[\s,;:]+/).map(x => x.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '')).filter(Boolean);
+    const isArt = x => x.length >= 5 && x.length <= 24 && /[A-Z]/.test(x) && /\d/.test(x) && /^[A-Z0-9-]+$/.test(x) &&
+      !/^(EUR?|UK|US|FR|CM|JP|CHN|MADE)/.test(x);
+    let article = '';
+    for (let i = 0; i < toks.length; i++) {
+      if (!isArt(toks[i])) continue;
+      const parts = [toks[i]];
+      // EA7: 7X000345 AF11988 MZ069 ; Nike: IO9803 200
+      for (let j = i + 1; j < toks.length && parts.length < 3 && isArt(toks[j]); j++) parts.push(toks[j]);
+      if (parts.length === 1 && /^[A-Z]{2}\d{4}$/.test(toks[i]) && /^\d{3}$/.test(toks[i + 1] || '')) parts.push(toks[i + 1]);
+      article = parts.join('-');
+      break;
+    }
+    return { article, size };
+  }
+
+  return { canTake, SIZE_TABLES, canonicalCode, trackList, parseLabelText, convertSize, invalidCodes, dedupeDetections, cellText, normalizeCode, normalizeArticle, guessColumns, buildIndex, lookupCode, matchArticleText, report };
 });
 </script>
 <script>/* Interfața aplicației. Depinde de Core (core.js), XLSX (SheetJS), ZXingWASM, Tesseract (încărcat la cerere). */
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  const state = { rows: null, map: null, index: null, photos: [], found: new Map(), target: null };
+  const state = { rows: null, map: null, index: null, photos: [], found: new Map(), target: null, list: [] };
   window.__state = state;
 
   /* ---------- utilitare ---------- */
@@ -575,6 +665,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
           photos: state.photos.map(p => ({ id: p.id, w: p.w, h: p.h, dets: p.dets, createdAt: p.createdAt })),
           found: [...state.found],
           target: state.target,
+          list: state.list,
         });
       } catch (e) {
         saveOk = false;
@@ -588,6 +679,8 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       if (!s) return;
       if (s.rows && s.map) applyDocument(s.rows, s.map, true);
       state.found = new Map(s.found || []);
+      state.list = Array.isArray(s.list) ? s.list : [];
+      renderList();
       const photos = [];
       for (const meta of s.photos || []) {
         const blob = await idbGet('photo:' + meta.id);
@@ -1153,7 +1246,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   }
 
   /* ---------- modul live ---------- */
-  const live = { stream: null, timer: null, dets: [], seenAt: new Map(), detector: null, busy: false, recent: new Map() };
+  const live = { stream: null, timer: null, dets: [], seenAt: new Map(), detector: null, busy: false, recent: new Map(), mode: 'find', tr: { present: new Map(), pending: new Map() } };
 
   async function getDetector() {
     if (live.detector !== null) return live.detector;
@@ -1194,6 +1287,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
       const keep = live.dets.filter(o => now - o.t < 700 && !fresh.some(f => f.code === o.code));
       live.dets = fresh.concat(keep);
       fresh.forEach(d => live.seenAt.set(d.code, now));
+      if (live.mode === 'list') onListFrame(fresh, now, v);
       drawLive();
     } catch (e) {
       $('liveStatus').textContent = 'Eroare la citire: ' + e.message;
@@ -1210,6 +1304,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     const lw = Math.max(3, cv.width / 250);
     live.dets.forEach(d => {
       const b = d.box;
+      if (live.mode === 'list') { drawListBox(ctx, d, lw, cv); return; }
       const isT = d.item && d.item.articleKey === state.target;
       ctx.setLineDash(d.status === 'unknown' ? [lw * 3, lw * 2] : []);
       if (isT) {
@@ -1232,13 +1327,15 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
         ctx.strokeRect(b.x, b.y, b.w, b.h);
       }
     });
+    if (live.mode === 'list') { $('liveStatus').textContent = 'În cadru: ' + live.dets.length + ' coduri' + (live.detector ? '' : ' · citire software'); return; }
     const ok = live.dets.filter(d => d.status === 'ok').length;
     const tg = live.dets.filter(d => d.item && d.item.articleKey === state.target).length;
     $('liveStatus').textContent = 'În cadru: ' + ok + ' cutii' + (state.target ? ', ' + tg + ' din modelul ales' : '') + (live.detector ? '' : ' · citire software');
   }
 
   async function liveStart() {
-    if (!state.index) { toast('Încarcă întâi documentul'); showTab('doc'); return; }
+    if (!state.index && live.mode !== 'list') { toast('Încarcă întâi documentul sau alege „Listă"'); return; }
+    initBeep();
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('fără acces la cameră'), { name: 'NotAllowedError' });
       live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
@@ -1282,6 +1379,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     const pad = cv.width * 0.03;
     const hit = live.dets.find(d => x >= d.box.x - pad && x <= d.box.x + d.box.w + pad && y >= d.box.y - pad && y <= d.box.y + d.box.h + pad);
     if (!hit) return;
+    if (live.mode === 'list') { const r0 = state.list.find(r => r.code === listCode(hit)); toast(r0 ? (r0.article || r0.code) + ' ' + (r0.size || '') + ' · ×' + r0.qty : 'Cod ' + hit.code); return; }
     if (hit.status === 'unknown') { toast('Cod ' + hit.code + ' — nu este în document'); return; }
     if (hit.item.articleKey !== state.target) { setTarget(hit.item.articleKey); toast('Model ales: ' + hit.item.article); return; }
     const code = hit.item.code;
@@ -1305,6 +1403,185 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     saveState();
   });
   refreshers.push(() => { if (live.stream) drawLive(); });
+
+  /* ---------- modul listă (live) ---------- */
+  let audioCtx = null;
+  function initBeep() {
+    try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { audioCtx = null; }
+  }
+  function beep(freq) {
+    if (navigator.vibrate) navigator.vibrate(60);
+    if (!audioCtx) return;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq || 1400;
+    g.gain.value = 0.25;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + 0.09);
+  }
+
+  function setMode(m) {
+    live.mode = m;
+    $('modeFind').classList.toggle('active', m === 'find');
+    $('modeList').classList.toggle('active', m === 'list');
+    $('listHint').classList.toggle('hidden', m !== 'list');
+    $('listBox').classList.toggle('hidden', m !== 'list');
+    live.tr = { present: new Map(), pending: new Map() };
+    renderList();
+    if (live.stream) drawLive();
+  }
+  $('modeFind').addEventListener('click', () => setMode('find'));
+  $('modeList').addEventListener('click', () => setMode('list'));
+
+  function listCode(d) { return d.item ? d.item.code : Core.canonicalCode(d.code); }
+
+  function drawListBox(ctx, d, lw, cv) {
+    const b = d.box;
+    const row = state.list.find(r => r.code === listCode(d));
+    ctx.setLineDash([]);
+    ctx.strokeStyle = row ? '#14a44d' : 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = row ? lw * 2 : lw;
+    if (row) { ctx.fillStyle = 'rgba(20,164,77,0.25)'; ctx.fillRect(b.x, b.y, b.w, b.h); }
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    if (!row) return;
+    const fs = Math.max(16, cv.width / 24);
+    const label = (row.size || row.article || '✓') + ' ×' + row.qty;
+    ctx.font = 'bold ' + fs + 'px sans-serif';
+    const tw = ctx.measureText(label).width + fs * 0.6;
+    const ly = Math.max(0, b.y - fs * 1.3);
+    ctx.fillStyle = '#14a44d'; ctx.fillRect(b.x, ly, tw, fs * 1.3);
+    ctx.fillStyle = '#fff'; ctx.fillText(label, b.x + fs * 0.3, ly + fs);
+  }
+
+  let lastAdded = null;
+  function onListFrame(dets, now, video) {
+    const counts = new Map();
+    const boxes = new Map();
+    dets.forEach(d => {
+      const c = listCode(d);
+      if (!c || c.length < 6) return;
+      counts.set(c, (counts.get(c) || 0) + 1);
+      if (!boxes.has(c)) boxes.set(c, d);
+    });
+    const adds = Core.trackList(live.tr, counts, now);
+    if (!adds.length) return;
+    adds.forEach(a => {
+      const d = boxes.get(a.code);
+      let row = state.list.find(r => r.code === a.code);
+      if (row) { row.qty += a.n; row.t = now; }
+      else {
+        const it = d.item;
+        row = { code: a.code, article: it ? it.article : '', name: it ? it.name : '', size: it ? it.size : '', qty: a.n, inDoc: !!it, t: now };
+        state.list.push(row);
+        if (!it) queueOcr(row, video, d.box);
+      }
+      lastAdded = a.code;
+    });
+    beep();
+    renderList();
+    saveState();
+  }
+
+  /* citire text pentru coduri care nu sunt în document */
+  const ocrQueue = [];
+  let ocrBusy = false;
+  function queueOcr(row, video, box) {
+    const W = video.videoWidth, H = video.videoHeight;
+    const m = Math.max(box.w, box.h);
+    const x = Math.max(0, box.x + box.w / 2 - 2.2 * m), y = Math.max(0, box.y + box.h / 2 - 1.3 * m);
+    const w = Math.min(W - x, 4.4 * m), h = Math.min(H - y, 2.6 * m);
+    const k = Math.min(2.5, 1600 / Math.max(w, h));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    const cx = cv.getContext('2d');
+    cx.filter = 'grayscale(1) contrast(1.4)';
+    cx.drawImage(video, x, y, w, h, 0, 0, cv.width, cv.height);
+    row.reading = true;
+    ocrQueue.push({ row, cv });
+    runOcr();
+  }
+  async function runOcr() {
+    if (ocrBusy) return;
+    ocrBusy = true;
+    try {
+      while (ocrQueue.length) {
+        const { row, cv } = ocrQueue.shift();
+        try {
+          const worker = await getOcr();
+          await worker.setParameters({ tessedit_pageseg_mode: '11' });
+          const { data } = await withTimeout(worker.recognize(cv), 30000);
+          const text = data.text || '';
+          let art = '';
+          if (state.index) art = Core.matchArticleText(state.index, text.split(/\s+/).filter(Boolean)) || '';
+          const parsed = Core.parseLabelText(text);
+          if (!row.article) row.article = art && state.index.byArticle.has(art) ? state.index.byArticle.get(art)[0].article : parsed.article;
+          if (!row.size) row.size = parsed.size;
+        } catch (e) {
+          toast('Textul nu s-a citit: ' + e.message, 3000);
+        }
+        row.reading = false;
+        renderList();
+        saveState();
+      }
+    } finally {
+      ocrBusy = false;
+    }
+  }
+
+  function renderList() {
+    const rows = state.list.slice().sort((a, b) => b.t - a.t);
+    const pcs = rows.reduce((s, r) => s + r.qty, 0);
+    const out = state.index ? rows.filter(r => !r.inDoc).length : 0;
+    $('listTotals').innerHTML = 'Listă: <b>' + pcs + ' cutii</b>, ' + rows.length + ' coduri' +
+      (out ? ' · <span style="color:var(--warn)">' + out + ' coduri nu sunt în document</span>' : '');
+    $('listRows').innerHTML = rows.map(r =>
+      '<div class="lrow' + (r.code === lastAdded ? ' new' : '') + (state.index && !r.inDoc ? ' out' : '') + '" data-code="' + esc(r.code) + '">' +
+      '<div><div class="f"><input data-f="article" placeholder="' + (r.reading ? 'citesc textul…' : 'Articol') + '" value="' + esc(r.article) + '">' +
+      '<input data-f="size" placeholder="Mărime" value="' + esc(r.size) + '"></div>' +
+      '<div class="m">' + esc(r.code) + (r.name ? ' · ' + esc(r.name) : '') + (state.index && !r.inDoc ? ' · nu e în document' : '') + '</div></div>' +
+      '<div class="qty"><button data-d="-1">−</button><span>' + r.qty + '</span><button data-d="1">+</button></div></div>'
+    ).join('') || '<p class="hint">Lista e goală. Pornește camera și apropie-te de etichete.</p>';
+  }
+  $('listRows').addEventListener('click', ev => {
+    const btn = ev.target.closest('button[data-d]');
+    if (!btn) return;
+    const code = btn.closest('.lrow').dataset.code;
+    const row = state.list.find(r => r.code === code);
+    if (!row) return;
+    row.qty += +btn.dataset.d;
+    if (row.qty <= 0) { state.list = state.list.filter(r => r !== row); live.tr.present.delete(code); toast('Șters din listă'); }
+    renderList();
+    saveState();
+  });
+  $('listRows').addEventListener('change', ev => {
+    const inp = ev.target.closest('input[data-f]');
+    if (!inp) return;
+    const row = state.list.find(r => r.code === inp.closest('.lrow').dataset.code);
+    if (row) { row[inp.dataset.f] = inp.value.trim(); saveState(); }
+  });
+  function listLines() {
+    return state.list.slice().sort((a, b) => (a.article || '~').localeCompare(b.article || '~') || String(a.size).localeCompare(String(b.size), undefined, { numeric: true }));
+  }
+  $('listCsv').addEventListener('click', () => {
+    if (!state.list.length) { toast('Lista e goală'); return; }
+    const lines = [['Articol', 'Denumire', 'Mărime', 'Barcode', 'Cantitate', 'În document'].map(csvCell).join(';')];
+    listLines().forEach(r => lines.push([csvCell(r.article), csvCell(r.name || ''), csvCell(r.size), '="' + r.code + '"', r.qty, state.index ? (r.inDoc ? 'da' : 'nu') : ''].join(';')));
+    saveFile('lista-' + localDate() + '.csv', '\ufeff' + lines.join('\r\n'));
+  });
+  $('listCopy').addEventListener('click', async () => {
+    if (!state.list.length) { toast('Lista e goală'); return; }
+    const rows = [['Articol', 'Mărime', 'Barcode', 'Cantitate'].join('\t')];
+    listLines().forEach(r => rows.push([r.article, r.size, r.code, r.qty].join('\t')));
+    try { await navigator.clipboard.writeText(rows.join('\n')); toast('Copiat — lipește în Excel'); } catch (e) { toast('Nu am putut copia'); }
+  });
+  $('listClear').addEventListener('click', () => $('listConfirm').classList.remove('hidden'));
+  $('listClearNo').addEventListener('click', () => $('listConfirm').classList.add('hidden'));
+  $('listClearYes').addEventListener('click', () => {
+    state.list = [];
+    live.tr = { present: new Map(), pending: new Map() };
+    $('listConfirm').classList.add('hidden');
+    renderList();
+    saveState();
+  });
   /* ---------- raport, export, ștergere ---------- */
   let reportFilter = 'all';
   function renderReport() {
@@ -1338,7 +1615,11 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   tabHooks.report = name => { if (name === 'report') renderReport(); };
   refreshers.push(() => { if (!$('tab-report').classList.contains('hidden')) renderReport(); });
 
-  function csvCell(v) { return '"' + String(v).replace(/"/g, '""') + '"'; }
+  function csvCell(v) {
+    let t = String(v);
+    if (/^[=+\-@]/.test(t)) t = "'" + t; // Excel nu trebuie să-l citească drept formulă
+    return '"' + t.replace(/"/g, '""') + '"';
+  }
   $('exportCsv').addEventListener('click', () => {
     if (!state.index) { toast('Nu e niciun document'); return; }
     const seen = seenCounts();
@@ -1383,6 +1664,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 
   window.addEventListener('load', () => {
     renderTargetInfo();
+    renderList();
     loadState();
     // mod offline: aplicația și bibliotecile rămân în telefon după prima deschidere
     if ('serviceWorker' in navigator && window.isSecureContext && window.top === window) {
