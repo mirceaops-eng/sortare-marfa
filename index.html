@@ -63,6 +63,8 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
 .tabs button{border:0;background:none;padding:8px 0 7px;font-size:18px;color:var(--g);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tabs button span{font-size:11px}
 .tabs button.active{color:var(--blue)}
+.zoom{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:13px;color:var(--g)}
+.zoom input{flex:1}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
 .seg button{border:0;background:none;padding:10px;font-size:14px;font-weight:600;color:var(--g)}
 .seg button.active{background:var(--ink);color:#fff}
@@ -173,6 +175,14 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     <div class="row">
       <button id="liveStart" class="btn primary">▶ Pornește camera</button>
       <button id="liveStop" class="btn hidden">■ Oprește</button>
+    </div>
+    <div id="zoomBox" class="zoom hidden">
+      <span>Zoom</span>
+      <button class="btn small" data-z="1">1×</button>
+      <button class="btn small" data-z="2">2×</button>
+      <button class="btn small" data-z="3">3×</button>
+      <input id="zoom" type="range" step="0.1">
+      <b id="zoomVal"></b>
     </div>
     <div id="liveStatus" class="status"></div>
     <div id="listBox" class="hidden">
@@ -539,25 +549,48 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   }
 
   // textul de pe etichetă -> articol și mărime (fără document)
+  const FRAC = { '½': '.5', '⅔': '.5', '%': '.5', '⅓': '', '1/2': '.5', '2/3': '.5', '1/3': '' };
+  const DIGIT_AS_LETTER = { '1': 'I', '0': 'O', '5': 'S', '8': 'B', '2': 'Z', '6': 'G', '4': 'A', '7': 'T' };
+  function euNum(n, f) {
+    const fr = f ? FRAC[f.replace(/\s+/g, '')] : '';
+    n = n.replace(',', '.');
+    return /\.5$/.test(n) ? n : n + (fr === undefined ? '' : fr);
+  }
   function parseLabelText(text) {
     const t = String(text || '').toUpperCase().replace(/[|]/g, ' ');
+    const F = '(½|⅔|⅓|%|\\s?[12]\\/3|\\s?1\\/2)?';
     let size = '';
-    const eu = t.match(/\b(?:EUR?|FR|EU\/FR|F)\s*[:.]?\s*(\d{2}(?:[.,]5)?(?:\s?[12]\/3|\s?1\/2)?)(?!\d)/);
-    const uk = t.match(/\bUK\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
-    const us = t.match(/\bUS\s*M?\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
-    if (eu) size = convertSize(eu[1].replace(/\s+/g, ' '), 'eu');
-    else if (uk) size = 'UK ' + uk[1].replace(',', '.');
-    else if (us) size = 'US ' + us[1].replace(',', '.');
+    // 1) marcaj explicit EU/EUR/F/FR
+    const eu = t.match(new RegExp('(?:^|[^A-Z])(?:EUR?|FR|EU\\/FR|F)\\s*[:.]?\\s*(\\d{2}(?:[.,]5)?)' + F + '(?![\\d/])'));
+    if (eu && parseFloat(eu[1]) >= 16 && parseFloat(eu[1]) <= 52) size = euNum(eu[1], eu[2]);
+    // 2) un număr de 2 cifre între 16 și 52 e mărime EU (US/UK la adulți sunt sub 16; J/CHN în mm au 3 cifre)
+    if (!size) {
+      const re = new RegExp('(?:^|[\\s(])(\\d{2}(?:[.,]5)?)' + F + '(?=$|[\\s)])', 'g');
+      let m;
+      while ((m = re.exec(t))) {
+        const before = t.slice(Math.max(0, m.index - 5), m.index + 1);
+        if (parseFloat(m[1]) >= 16 && parseFloat(m[1]) <= 52 && !/(CM|MM|J|CHN|PO#?)\s*[:.]?\s*$/.test(before)) { size = euNum(m[1], m[2]); break; }
+      }
+    }
+    if (!size) {
+      const uk = t.match(/\bUK\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
+      const us = t.match(/\bUS\s*M?\s*[:.]?\s*(\d{1,2}(?:[.,]5)?)(?!\d)/);
+      if (uk) size = 'UK ' + uk[1].replace(',', '.');
+      else if (us) size = 'US ' + us[1].replace(',', '.');
+    }
     const toks = t.split(/[\s,;:]+/).map(x => x.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '')).filter(Boolean);
     const isArt = x => x.length >= 5 && x.length <= 24 && /[A-Z]/.test(x) && /\d/.test(x) && /^[A-Z0-9-]+$/.test(x) &&
-      !/^(EUR?|UK|US|FR|CM|JP|CHN|MADE)/.test(x);
+      !/^(EUR?|UK|US|FR|CM|JP|CHN|MADE|PO)/.test(x);
+    // adidas/Nike: 2 litere + 4 cifre; OCR confundă I cu 1, O cu 0 etc. în primele 2 poziții
+    const fix = x => (/^[A-Z0-9]{2}\d{4}(-\d{3})?$/.test(x) && /\d/.test(x.slice(0, 2)) && /[A-Z]/.test(x.slice(0, 2)))
+      ? x.slice(0, 2).replace(/\d/g, d => DIGIT_AS_LETTER[d] || d) + x.slice(2) : x;
     let article = '';
     for (let i = 0; i < toks.length; i++) {
       if (!isArt(toks[i])) continue;
-      const parts = [toks[i]];
+      const parts = [fix(toks[i])];
       // EA7: 7X000345 AF11988 MZ069 ; Nike: IO9803 200
       for (let j = i + 1; j < toks.length && parts.length < 3 && isArt(toks[j]); j++) parts.push(toks[j]);
-      if (parts.length === 1 && /^[A-Z]{2}\d{4}$/.test(toks[i]) && /^\d{3}$/.test(toks[i + 1] || '')) parts.push(toks[i + 1]);
+      if (parts.length === 1 && /^[A-Z]{2}\d{4}$/.test(parts[0]) && /^\d{3}$/.test(toks[i + 1] || '')) parts.push(toks[i + 1]);
       article = parts.join('-');
       break;
     }
@@ -1294,6 +1327,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     await v.play().catch(() => {});
     $('liveStart').classList.add('hidden');
     $('liveStop').classList.remove('hidden');
+    setupZoom();
     live.timer = setInterval(liveTick, 125);
   }
 
@@ -1308,7 +1342,34 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
     $('liveStart').classList.remove('hidden');
     $('liveStop').classList.add('hidden');
+    $('zoomBox').classList.add('hidden');
   }
+  /* zoom (Chrome pe Android): cutii mai departe */
+  function zoomTrack() { return live.stream && live.stream.getVideoTracks()[0]; }
+  async function applyZoom(z) {
+    const tr = zoomTrack();
+    if (!tr) return;
+    const c = tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!c.zoom) return;
+    z = Math.min(c.zoom.max, Math.max(c.zoom.min, +z));
+    try { await tr.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) { return; }
+    $('zoom').value = z;
+    $('zoomVal').textContent = (+z).toFixed(1) + '×';
+    try { localStorage.setItem('zoom', z); } catch (e) { /* ignorat */ }
+  }
+  function setupZoom() {
+    const tr = zoomTrack();
+    const c = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!c.zoom || c.zoom.max <= c.zoom.min) { $('zoomBox').classList.add('hidden'); return; }
+    $('zoom').min = c.zoom.min; $('zoom').max = c.zoom.max;
+    $('zoomBox').classList.remove('hidden');
+    let z = 1;
+    try { z = +localStorage.getItem('zoom') || 1; } catch (e) { /* ignorat */ }
+    applyZoom(z);
+  }
+  $('zoom').addEventListener('input', ev => applyZoom(ev.target.value));
+  document.querySelectorAll('#zoomBox button').forEach(b => b.addEventListener('click', () => applyZoom(b.dataset.z)));
+
   $('liveStart').addEventListener('click', liveStart);
   $('liveStop').addEventListener('click', liveStop);
   tabHooks.live = name => { if (name !== 'live' && live.stream) liveStop(); };
@@ -1403,7 +1464,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
     // reîncercăm textul pentru rândurile încă incomplete, cât timp cutia e în cadru
     boxes.forEach((d, code) => {
       const row = state.list.find(r => r.code === code);
-      if (row && !row.inDoc && !row.reading && (!row.article || !row.size) && (row.tries || 0) < 6 && now - (row.lastTry || 0) > 800) queueOcr(row, video, d.box);
+      if (row && !row.inDoc && !row.reading && (!row.article || !row.size) && (row.tries || 0) < 8 && now - (row.lastTry || 0) > 800) queueOcr(row, video, d.box);
     });
     if (!adds.length) return;
     adds.forEach(a => {
@@ -1427,7 +1488,7 @@ th select{font-size:12px;padding:4px;border-radius:6px;border:1px solid var(--bl
   const ocrQueue = [];
   let ocrBusy = false;
   // variante de decupaj în jurul codului: [lățime, înălțime, deplasare x] în multipli ai laturii codului
-  const OCR_CROPS = [[4.4, 2.6, 0], [6.5, 4, 0], [5, 3, -2], [5, 3, 2], [3, 2, 0], [8, 5, 0]];
+  const OCR_CROPS = [[6.5, 3, -2], [4.4, 2.6, 0], [8, 4, -3], [5, 3, 2], [8, 5, 0], [3, 2, 0]];
   function queueOcr(row, video, box) {
     const W = video.videoWidth, H = video.videoHeight;
     const m = Math.max(box.w, box.h);
